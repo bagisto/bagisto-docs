@@ -11,7 +11,7 @@ VeeValidate 4 is installed as a Vue plugin by each package's `app.js`, from `pac
 - registers the `VForm`, `VField` and `VErrorMessage` components;
 - registers every rule from `@vee-validate/rules`, such as `required`, `email`, `min`, `max`, `numeric`, `confirmed` and `regex`, trimming string values before a rule runs;
 - adds Bagisto's own rules: `phone`, `address`, `postcode` and `decimal` in both packages, and `comma_separated_integer`, `regex_pattern`, `date_format` and `required_if` in the admin;
-- loads messages for 22 locales and picks one from the page's `lang` attribute;
+- loads messages for 23 locales and picks one from the page's `lang` attribute;
 - validates on blur, input and change;
 - assigns `defineRule` to `window`, so a view can add a rule without rebuilding the bundle.
 
@@ -144,7 +144,9 @@ class ContactRequest extends FormRequest
 | `Webkul\Core\Rules\Decimal` | `decimal` |
 | `Webkul\Core\Rules\CommaSeparatedInteger` | `comma_separated_integer`, admin only |
 | `Webkul\Core\Rules\Regex` | `regex_pattern`, admin only |
-| `Webkul\Core\Rules\Code`, `Slug`, `StateBelongsToCountry` | None |
+| `Webkul\Core\Rules\Code`, `Slug`, `StateBelongsToCountry`, `AddressLines` | None |
+
+From Bagisto 2.5.1 the core form requests also carry each column's length, such as `max:255` on names, codes and emails, so a value that can't fit is refused on its field instead of being cut short or failing the save. Street lines are stored in one column, so `AddressLines` refuses an address whose lines, joined with `PHP_EOL`, run past 255 characters. The storefront address requests also use `Webkul\Customer\Rules\VatIdRule` for the Tax ID and, from Bagisto 2.5.2, `Webkul\Customer\Rules\AllowedCountry`, which refuses a country outside the channel's allowed countries. A subclass that replaces `rules()` without merging the parent's drops all of these.
 
 ### Showing Server Errors in the Form
 
@@ -163,11 +165,7 @@ async rmaSubmit(params, { resetForm, setErrors }) {
     try {
         const response = await this.$axios.post("{{ route('shop.customers.account.rma.store') }}", formData);
 
-        this.$emitter.emit('add-flash', { type: 'success', message: response.data.messages });
-
-        setTimeout(() => {
-            window.location.href = response.data.redirect;
-        }, 1000);
+        window.location.href = response.data.redirect;
     } catch (error) {
         this.rmaFormSubmit = true;
 

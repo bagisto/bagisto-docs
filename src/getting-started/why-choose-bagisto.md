@@ -17,7 +17,7 @@
 - **Search and SEO:** database or Elasticsearch search, search terms and synonyms, URL rewrites, meta fields, XML sitemaps and a `robots.txt` per channel.
 - **Operations:** a full page cache, data import, Amazon S3 and Cloudflare R2 storage, and production Docker images.
 
-The admin and the storefront are translated into 22 locales.
+The admin and the storefront are translated into 23 locales.
 
 ## Generative AI and AI Agent Tools
 

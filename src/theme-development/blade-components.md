@@ -12,7 +12,7 @@ A component that exists in both packages is described once, with the differences
 
 ## Overriding a Component
 
-A theme replaces a component with a copy at the same path under its `views_path`, without the `components` segment: `packages/Webkul/Shop/src/Resources/views/components/products/card.blade.php` becomes `resources/themes/custom-theme/views/products/card.blade.php`. Component overrides are only read from `views_path`; see [Creating a Store Theme](./creating-store-theme.md#blade-components). When you edit the copy, keep:
+A theme replaces a component with a copy at the same path under its `views_path`, keeping the `components` segment: `packages/Webkul/Shop/src/Resources/views/components/products/card.blade.php` becomes `resources/themes/custom-theme/views/components/products/card.blade.php`. See [Creating a Store Theme](./creating-store-theme.md#blade-components). When you edit the copy, keep:
 
 - the `@props` names and defaults and the named slots, which the views that use the component pass;
 - the `v-` element name, the `x-template` id and the name given to `app.component()`;
@@ -21,6 +21,8 @@ A theme replaces a component with a copy at the same path under its `views_path`
 To restyle a component without overriding it, pass classes: the accordion, drawer and modal merge the classes set on the component and on its named slots with their own.
 
 ## Overlays and Disclosure
+
+From Bagisto 2.5.1 the overlays of both packages share one `z-index` scale: dropdowns at `20`, the admin header and the storefront cookie banner at `50`, a drawer's backdrop and panel at `60` and `70`, a modal, the admin command palette and the storefront image zoomer at `80`, the confirm modal at `90` and flash messages at `110`. Place an overlay of your own on that scale; a value such as `z-[10001]`, which cleared the old admin header, now covers dialogs and flash messages as well. Drawers and modals render where they're declared, not moved to `<body>`, so one inside an ancestor that sets its own `z-index` is held to that ancestor's layer.
 
 ### Accordion
 
@@ -63,7 +65,7 @@ Slots: `toggle` (the element that opens it), `header`, `content` and `footer`, a
 | Prop | Kind | Default | Description |
 |---|---|---|---|
 | `is-active` | Blade | `false` | Whether the modal starts open |
-| `panel-class` | Vue | `max-w-[595px]` (Shop), `max-w-[568px]` (Admin) | Classes for the dialog panel, such as `panel-class="max-w-192"` for a wider modal |
+| `panel-class` | Vue | `max-w-148.75` (Shop), `max-w-142` (Admin) | Classes for the dialog panel, such as `panel-class="max-w-192"` for a wider modal |
 
 Slots: `toggle`, `header`, `content` and `footer`.
 
@@ -324,9 +326,12 @@ Build the fields with `form.control-group`, `.label`, `.control` and `.error`; t
 | `name` | Vue | `'attachments'` | Input name |
 | `is-multiple` | Vue | `false` | Accept several files |
 | `rules` | Vue | None | VeeValidate rules |
-| `accepted-types` | Vue | `'image/*, video/*,'` | The input's `accept` value |
+| `accepted-types` | Vue | `'image/*, video/*,'` | The input's `accept` value, as MIME types or extensions |
+| `max-size` | Vue | `0` | Largest file in kilobytes; PHP's upload limit applies too, and the lower of the two wins |
 | `label` | Vue | The translated "Add attachments" | Tile label |
 | `src` | Vue | `''` | URL of an image already stored |
+
+From Bagisto 2.5.1 the tile checks each file against `accepted-types` and the size limit before the form is sent, and shows the refusal, or the server's, under the field rather than as a toast. The server still decides: give the form request the same types and size.
 
 ```blade
 <x-shop::form.control-group.control
@@ -350,10 +355,15 @@ Build the fields with `form.control-group`, `.label`, `.control` and `.error`; t
 | `height` | Blade | `'120px'` | Tile height |
 | `enable-seo` | Blade | `false` | Add the alt-text and title fields beside each tile |
 | `meta-name` | Blade | `''` | Input name for that SEO metadata, such as `images[meta]` |
+| `accepted-types` | Blade | `'image/*'` for images; the extensions of `product_video()->getAllowedExtensions()` for videos | Comma-separated MIME types or extensions the tile accepts, also shown in its refusal message |
+| `max-size` | Blade | `0` | Largest file in kilobytes; PHP's upload limit applies too, and the lower of the two wins |
+
+From Bagisto 2.5.1 both tiles refuse a file of another type, or over the size limit, before the form is sent, and show the refusal, or the server's, under the field. Declare the types the server accepts, as the product form does, so a file the server would refuse, such as an SVG, is refused up front:
 
 ```blade
 <x-admin::media.images
     name="images[files]"
+    accepted-types=".bmp,.jpeg,.jpg,.png,.webp"
     meta-name="images[meta]"
     :allow-multiple="true"
     :show-placeholders="true"
@@ -367,6 +377,7 @@ Build the fields with `form.control-group`, `.label`, `.control` and `.error`; t
     :allow-multiple="true"
     :enable-seo="true"
     :uploaded-videos="$product->videos"
+    :max-size="product_video()->getMaxUploadSize()"
 />
 ```
 
@@ -384,6 +395,8 @@ Build the fields with `form.control-group`, `.label`, `.control` and `.error`; t
 | `label` | Vue | None | Field name in validation messages |
 | `removable` | Vue | None | `'0'` hides the delete action, for a required field; without it the file can be deleted |
 
+From Bagisto 2.5.1 the tile checks a picked file against its accepted extensions and PHP's upload limit, `core()->getMaxUploadSize()`, before the form is sent, and shows the refusal under the field. It takes no size prop of its own. Because it checks them itself, it leaves the `mimes`, `mimetypes`, `image`, `size` and `dimensions` rules out of a string `rules` it hands to VeeValidate; keep them in the form request.
+
 ### TinyMCE
 
 `<x-shop::tinymce>`, `<x-admin::tinymce>` wrap the TinyMCE editor. You rarely mount them directly; the form control renders one for a `textarea` when `:tinymce="true"` is passed.
@@ -395,6 +408,8 @@ Build the fields with `form.control-group`, `.label`, `.control` and `.error`; t
 | `prompt` | Vue | Admin only. The prompt pre-filled in the **Magic AI** dialog |
 
 The admin editor adds Generative AI (Magic AI) content generation: its **Magic AI** button shows when `magic_ai.general.settings.enabled` and `magic_ai.admin_features.text_generation.enabled` are both on, and lists the models of the providers in `magic_ai.admin_features.text_generation.providers`. The storefront editor has no Magic AI button.
+
+On the storefront, print what the editor wrote inside an element with the `rich-text` class, as the product, category and CMS page views do from Bagisto 2.5.2. The class, defined in the Shop `app.css`, restores the headings, lists, tables, rules and links that Tailwind's base styles flatten, so the content looks as it did in the editor.
 
 ```blade
 <x-admin::form.control-group.control

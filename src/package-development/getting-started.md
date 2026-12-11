@@ -17,7 +17,7 @@ The [Package Generator](../tools/package-generator.md) can scaffold this package
 - a `faqs` table, a model and a repository
 - an admin section at `/admin/faq` with a DataGrid listing, create and edit forms, a sidebar entry and ACL permissions
 - a storefront page at `/faq`, switched on and titled from the admin configuration
-- English translations, ready to copy into the other 21 locales
+- English translations, ready to copy into the other 22 locales
 - a listener, a console command and Pest tests
 
 <a id="before-you-start"></a>

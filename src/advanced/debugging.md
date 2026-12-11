@@ -13,6 +13,8 @@ php artisan bagisto:version
 
 The admin's **About** configuration screen shows the same report with the Bagisto version, the database server, the search engine, the mail transport and storage added, each with a health indicator (`packages/Webkul/Admin/src/Helpers/SystemInformation.php`). Bagisto 2.4 has no such screen.
 
+From Bagisto 2.5.2 the About section also has a **System Health** page listing the checks registered under `system_health.checks` in `packages/Webkul/Admin/src/Config/system-health.php`: a stopped queue worker or scheduler, failed jobs, unconfigured mail, debug mode on in production, an `APP_URL` whose host is neither the one requested nor any channel's, an unreachable search engine, remote disk or broadcaster, stale exchange rates, and products missing from the price index. `Webkul\Admin\Http\Middleware\InspectSystemHealth` runs them after a signed-in admin's response is sent, at most every `system_health.interval` seconds (300), and raises an admin notification while a check fails. The worker and scheduler checks read a heartbeat each one keeps in the cache: the worker check applies only when the default queue connection needs a worker, as `database` and `redis` do and `sync` doesn't, and fails after ten minutes of silence, and the scheduler check fails after five, so keep `schedule:run` running every minute from cron.
+
 ## The Debug Bar
 
 The bar comes from `barryvdh/laravel-debugbar`, a development dependency (version 4, whose classes are under `Fruitcake\LaravelDebugbar`). `packages/Webkul/DebugBar` adds a **Modules** tab to it, and its `DebugBarServiceProvider` is already registered in `bootstrap/providers.php`.
@@ -89,20 +91,22 @@ GET|HEAD  admin/catalog/products/edit/{id} admin.catalog.products.edit › Webku
           ⇂ Webkul\Core\Http\Middleware\PreventRequestsDuringMaintenance
           ⇂ Webkul\User\Http\Middleware\Bouncer
           ⇂ Webkul\Core\Http\Middleware\NoCacheMiddleware
+          ⇂ Webkul\Admin\Http\Middleware\InspectSystemHealth
 ```
 
 | Package | Route files | Middleware |
 |---|---|---|
-| Admin | `packages/Webkul/Admin/src/Routes/web.php`, which loads `web/auth-routes.php` and, under the `APP_ADMIN_URL` prefix, `web/catalog-routes.php`, `web/sales-routes.php` and the other `*-routes.php` files in `Routes/web/` | `web`, the maintenance check, then `admin` (`Webkul\User\Http\Middleware\Bouncer`) for everything but the sign-in routes |
-| Shop | `packages/Webkul/Shop/src/Routes/web.php`, which loads `webmcp-routes.php`, `store-front-routes.php`, `customer-routes.php` and `checkout-routes.php`, and `api.php` | `web`, the `shop` group, then the maintenance check |
+| Admin | `packages/Webkul/Admin/src/Routes/web.php`, which loads `web/auth-routes.php` and, under the `APP_ADMIN_URL` prefix, `web/catalog-routes.php`, `web/sales-routes.php` and the other `*-routes.php` files in `Routes/web/` | `web`, the maintenance check, then `admin` (`Webkul\User\Http\Middleware\Bouncer`), `NoCacheMiddleware` and `InspectSystemHealth` for everything but the sign-in routes |
+| Shop | `packages/Webkul/Shop/src/Routes/web.php`, which loads `webmcp-routes.php`, `store-front-routes.php`, `customer-routes.php` and `checkout-routes.php`, and `api.php` | `web`, the `shop` group, then the maintenance check; from Bagisto 2.5.3, `api.php` adds `Webkul\Shop\Http\Middleware\NoIndexResponse`, which sends `X-Robots-Tag: noindex` |
 
-The `shop` group runs three middleware from `Webkul\Shop\Http\Middleware` in this order:
+The `shop` group runs four middleware in this order:
 
-1. `Theme` sets the channel's theme when that theme is registered in `config/themes.php`, and `themes.shop-default` otherwise.
-2. `Locale` uses the `locale` query parameter when the channel has that locale, then the locale in the session, then the channel's default locale.
-3. `Currency` does the same with the `currency` parameter, the session and the channel's base currency.
+1. `Webkul\Shop\Http\Middleware\Theme` sets the channel's theme when that theme is registered in `config/themes.php`, and `themes.shop-default` otherwise.
+2. `Webkul\Shop\Http\Middleware\Locale` uses the `locale` query parameter when the channel has that locale, then the locale in the session, then the channel's default locale.
+3. `Webkul\Shop\Http\Middleware\Currency` does the same with the `currency` parameter, the session and the channel's base currency.
+4. `Webkul\Checkout\Http\Middleware\ResolveBuyNowCart` points the cart at the Buy Now cart a `buy_now` parameter names, when the visitor owns it, for that request alone. It was added in Bagisto 2.5.1.
 
-A storefront in the wrong theme, language or currency is almost always one of these three reading a channel that isn't set up the way you expect. An admin route that answers `401` for a restricted role usually has no ACL entry; see [Common Pitfalls](./common-pitfalls.md#admin-routes-need-an-acl-entry).
+A storefront in the wrong theme, language or currency is almost always one of the first three reading a channel that isn't set up the way you expect. An admin route that answers `401` for a restricted role usually has no ACL entry; see [Common Pitfalls](./common-pitfalls.md#admin-routes-need-an-acl-entry).
 
 ## Events
 
@@ -188,6 +192,8 @@ What each cache holds and what invalidates it is on [Cache Strategy](./cache-str
 | A `500` with no detail | `storage/logs/laravel.log`, and that `storage/` and `bootstrap/cache/` are writable |
 | The admin URL returns `404` | `APP_ADMIN_URL` in `.env`, then `php artisan optimize:clear` |
 | The storefront shows the maintenance page | Maintenance mode in `about`, and the channel's `is_maintenance_on`; see [Common Pitfalls](./common-pitfalls.md#maintenance-mode-is-one-switch-plus-a-flag-per-channel) |
+| API calls answer `503` while browsers are redirected | Expected during `down --redirect` or `--render`: a request that expects JSON gets the `503`; see [`down` and `up`](./artisan-commands.md#down-and-up) |
+| A storefront path such as `/promo.html` answers `404` | From Bagisto 2.5.3 a path that isn't a product or category slug answers `404`, where earlier releases showed the home page. Point the link at the page itself, or redirect it in the web server; a URL rewrite doesn't help, as such paths are answered before rewrites are looked up |
 | Styles or scripts missing after a change | `npm run build` in `packages/Webkul/Admin` or `packages/Webkul/Shop` |
 | Emails ignore the admin's SMTP settings | `MAIL_MAILER=bagisto-dynamic-smtp`; see [Common Pitfalls](./common-pitfalls.md#smtp-settings-from-the-admin-are-ignored) |
 

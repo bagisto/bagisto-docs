@@ -6,7 +6,7 @@ Bagisto's order, account and store emails render Blade views from the Shop and A
 
 Order, account and store emails are mailables extending `Webkul\Shop\Mail\Mailable` or `Webkul\Admin\Mail\Mailable`, both of which implement `ShouldQueue`. Each names its view in `content()`: `Webkul\Shop\Mail\Order\CreatedNotification` renders `shop::emails.orders.created` and passes its public `$order` property to it. The customer's password reset is a notification, `Webkul\Shop\Mail\Customer\ResetPasswordNotification`, that renders `shop::emails.customers.forgot-password`. Each email view wraps its body in its package's layout with `@component('shop::emails.layout')` or `@component('admin::emails.layout')`.
 
-Campaign emails are the exception: `Webkul\Marketing\Mail\NewsletterMail` sends the HTML of the email template saved in the admin rather than a Blade view, so a theme can't restyle them.
+Campaign emails are the exception: `Webkul\Marketing\Mail\NewsletterMail` sends the HTML of the email template saved in the admin rather than a Blade view, so a theme can't restyle them. From Bagisto 2.5.3 it adds an unsubscribe link at the foot of that HTML, inside its `<body>` when it has one, rendered from `shop::emails.customers.newsletter-unsubscribe`, and a `List-Unsubscribe` header, so a template that prints its own unsubscribe link shows two. The link is the optional third constructor argument, `$unsubscribeUrl`; without it, neither is added.
 
 ### The Email Views
 
@@ -14,11 +14,13 @@ Campaign emails are the exception: `Webkul\Marketing\Mail\NewsletterMail` sends 
 |---|---|---|
 | `shop::emails.layout` | `packages/Webkul/Shop/src/Resources/views/emails/layout.blade.php` | The layout of every Shop email |
 | `shop::emails.orders.*` | `created`, `invoiced`, `shipped`, `refunded`, `canceled` and `commented` in `emails/orders/` | The customer |
-| `shop::emails.customers.*` | `registration`, `email-verification`, `forgot-password`, `update-password`, `subscribed`, `commented`, `invoice-reminder` and `new-customer`, plus the `gdpr/`, `rma/` and `eu-withdrawal/` folders, in `emails/customers/` | The customer |
+| `shop::emails.customers.*` | `registration`, `email-verification`, `forgot-password`, `update-password`, `subscribed`, `commented`, `invoice-reminder`, `new-customer` and `newsletter-unsubscribe`, the campaign email's unsubscribe link, plus the `gdpr/`, `rma/` and `eu-withdrawal/` folders, in `emails/customers/` | The customer |
 | `shop::emails.contact-us` | `emails/contact-us.blade.php` | The store, with the contact form's message |
 | `admin::emails.layout` | `packages/Webkul/Admin/src/Resources/views/emails/layout.blade.php` | The layout of every Admin email |
 | `admin::emails.orders.*` | `created`, `invoiced`, `shipped`, `refunded`, `canceled` and `inventory-source` in `emails/orders/` | Store notifications, such as the new-order email sent to the address from `core()->getAdminEmailDetails()` |
 | `admin::emails.customers.*`, `admin::emails.admin.*`, `admin::emails.rma.*` | `registration` and `gdpr/` in `emails/customers/`, `forget-password` and `backup-codes` in `emails/admin/`, and `rma/conversation/message.blade.php` | Store notifications and admin account emails |
+
+From Bagisto 2.5.3 `admin::emails.orders.created` shows the note a customer left at checkout, when there is one, from `$order->order_note`. An override copied from an earlier release doesn't show it until you add the block from the shipped view.
 
 ## Overriding an Email in a Theme
 

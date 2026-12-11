@@ -11,7 +11,7 @@ Bagisto is developed in the open at [bagisto/bagisto](https://github.com/bagisto
 - **Report a bug.** A pull request with a test that fails because of the bug is a welcome form of report.
 - **Propose a feature.** Agree the approach in a feature request before you build it.
 - **Fix an issue or build an agreed feature.** Comment on the issue and wait to be assigned before you write code.
-- **Improve a translation.** Locale files are in each package's `src/Resources/lang/<locale>/` directory, and every key must exist in all 22 locales.
+- **Improve a translation.** Locale files are in each package's `src/Resources/lang/<locale>/` directory, and every key must exist in all 23 locales.
 - **Improve the documentation.** Each page of this site links to its source in [bagisto/bagisto-docs](https://github.com/bagisto/bagisto-docs); the merchant user guide is in [bagisto/user-guide](https://github.com/bagisto/user-guide).
 
 ## Reporting a Bug

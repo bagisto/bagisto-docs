@@ -86,11 +86,12 @@ php artisan bagisto:install --no-interaction --demo-samples
 |---|---|
 | `-n`, `--no-interaction` | Uses the settings already in `.env`, creates the default admin account (`admin@example.com` / `admin123`) and skips sample products |
 | `--demo-samples` | Adds and indexes the sample products. In interactive mode, it adds them whatever you answer. |
+| `--force` | Installs without the confirmation asked when `APP_ENV` is `production` |
 
 Set the `DB_*` values in `.env` first. [Artisan Commands](../advanced/artisan-commands.md#bagisto-install) has the full reference.
 
 ::: warning Not with `APP_ENV=production`
-In production, `db:wipe` and `migrate:fresh` ask for confirmation, and `--no-interaction` answers no. The installer then carries on without creating any tables. Install before you set `APP_ENV=production`, or follow the [production checklist](./deployment.md#production-checklist) on a production server.
+In production, the installer asks for confirmation before it starts, because it drops every table, and `--no-interaction` answers no, so it stops without changing anything. On Bagisto 2.5.0, which has no `--force`, `db:wipe` and `migrate:fresh` asked instead, and the installer carried on without creating any tables. Install before you set `APP_ENV=production`, or follow the [production checklist](./deployment.md#production-checklist) on a production server.
 :::
 
 ### Install Step by Step
@@ -148,23 +149,23 @@ The official images are built from `docker/production/` in the Bagisto repositor
 docker run -d --name bagisto -p 80:80 webkul/bagisto:latest
 ```
 
-`latest` follows the newest stable release, so until a stable 2.5 image is published it's a 2.4 release on PHP 8.3. Replace it with a 2.5 tag from the [tag list](https://hub.docker.com/r/webkul/bagisto/tags), such as `2.5.0-beta6`, for Bagisto 2.5 on PHP 8.4.
+`latest` follows the newest stable release of the 2.5 line, on PHP 8.4; a 2.4 release never moves it. The [tag list](https://hub.docker.com/r/webkul/bagisto/tags) has every release, 2.4 ones included.
 
 Open `http://localhost`, and the admin at `http://localhost/admin/login` with `admin@example.com` / `admin123`. Change that password on any store other people can reach.
 
 | Web server | MySQL 8.0 | MariaDB 10.11 | PostgreSQL 16 |
 |---|---|---|---|
-| Nginx and PHP-FPM | `latest`, `latest-nginx`, `latest-nginx-mysql` | `latest-nginx-mariadb` | `<version>-nginx-postgres` |
-| Apache and mod_php | `latest-apache`, `latest-apache-mysql` | `latest-apache-mariadb` | `<version>-apache-postgres` |
-| OpenLiteSpeed and lsphp | `latest-litespeed`, `latest-litespeed-mysql` | `latest-litespeed-mariadb` | `<version>-litespeed-postgres` |
+| Nginx and PHP-FPM | `latest`, `latest-nginx`, `latest-nginx-mysql` | `latest-nginx-mariadb` | `latest-nginx-postgres` |
+| Apache and mod_php | `latest-apache`, `latest-apache-mysql` | `latest-apache-mariadb` | `latest-apache-postgres` |
+| OpenLiteSpeed and lsphp | `latest-litespeed`, `latest-litespeed-mysql` | `latest-litespeed-mariadb` | `latest-litespeed-postgres` |
 
-The 2.4 line has no PostgreSQL images, so there's no `latest-*-postgres` tag yet. To pin a release, replace `latest` with its version, for example `webkul/bagisto:2.5.0-beta6-nginx-postgres`. To use another host port, set `APP_URL` to match:
+To pin a release, replace `latest` with its version, for example `webkul/bagisto:2.5.2-nginx-postgres`. The 2.4 line has no PostgreSQL images. To use another host port, set `APP_URL` to match:
 
 ```bash
 docker run -d --name bagisto -p 8080:80 -e APP_URL=http://localhost:8080 webkul/bagisto:latest
 ```
 
-The container reads `APP_URL`, `APP_KEY`, `APP_TIMEZONE`, `APP_LOCALE`, `APP_CURRENCY`, `APP_ADMIN_URL` and the `DB_*` variables from the environment. Set `DB_HOST` to anything other than `127.0.0.1` or `localhost` to use your own database instead of the bundled one. Without volumes, the data is lost when the container is removed; [`docker/production/README.md`](https://github.com/bagisto/bagisto/blob/master/docker/production/README.md) lists the volumes to mount and every variable.
+The container reads `APP_URL`, `APP_KEY`, `APP_TIMEZONE`, `APP_LOCALE`, `APP_CURRENCY`, `APP_ADMIN_URL` and the `DB_*` variables from the environment. Set `DB_HOST` to anything other than `127.0.0.1` or `localhost` to use your own database instead of the bundled one. From Bagisto 2.5.1 the image also runs a queue worker, with `QUEUE_CONNECTION=database`, and Laravel's scheduler, which `SCHEDULER_AUTOSTART=false` turns off. From 2.5.2 it runs Reverb too, so the admin's notification bell updates live; `BROADCAST_CONNECTION=null` turns that off. Without volumes, the data is lost when the container is removed; [`docker/production/README.md`](https://github.com/bagisto/bagisto/blob/2.5/docker/production/README.md) lists the volumes to mount and every variable.
 
 ### Docker Compose Workspace
 
@@ -266,11 +267,16 @@ Bagisto's open-source mobile app is a separate Flutter project. It talks to the 
 
   ```php
   /**
-   * Bootstrap any application services.
+   * Bootstrap any application services. Each parallel test database is seeded on a temporary
+   * disk, so the seeders' theme images never land among the store's own files.
    */
   public function boot(): void
   {
       ParallelTesting::setUpTestDatabase(function (string $database, int $token) {
+          $disk = Storage::getDefaultDriver();
+
+          Storage::fake($disk, config("filesystems.disks.{$disk}", []));
+
           Artisan::call('db:seed');
       });
 
@@ -284,8 +290,9 @@ Bagisto's open-source mobile app is a separate Flutter project. It talks to the 
 
 <a id="use-php-artisan-dev"></a>
 
-- **`php artisan dev` needs setup first.** Laravel 13's `dev` command starts three processes, listed by `php artisan dev:list`:
+- **`php artisan dev` needs setup first.** Laravel 13's `dev` command starts four processes, listed by `php artisan dev:list`:
   - `server`: `php artisan octane:start --watch`, registered by `laravel/octane`, which Bagisto requires, in place of `php artisan serve`. It needs an Octane server installed and configured (RoadRunner, unless `OCTANE_SERVER` names another), and `--watch` needs Node.js and the `chokidar` package; see [Configure Laravel Octane](../performance/configure-laravel-octane.md).
+  - `reverb`: `php artisan reverb:start`, registered by `laravel/reverb`, the WebSocket server for real-time admin notifications, configured in `config/reverb.php` from the `REVERB_*` values; see [Real-Time Admin Notifications](../advanced/queue-jobs-scheduling.md#real-time-admin-notifications).
   - `queue`: `php artisan queue:listen --tries=1 --timeout=0`.
   - `vite`: the root `npm run dev`, which runs the Laravel skeleton's `vite.config.js` and doesn't build the admin or storefront assets. For those, run `npm run dev` inside `packages/Webkul/Shop` or `packages/Webkul/Admin`.
 

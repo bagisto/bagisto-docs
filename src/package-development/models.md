@@ -169,6 +169,8 @@ return [
 ];
 ```
 
+The same file sets `'register_route_models' => false`, so Concord doesn't bind a route parameter named after a registered model, such as `{faq}`, to that model. The parameter reaches the controller as a plain value unless the action type-hints the model class, or you bind it yourself with `Route::model('faq', FaqProxy::modelClass())`, which follows a package that replaces the model. The FAQ's routes take an `{id}` and resolve it through the repository, so they need neither. Concord's own default is `true`, and the key arrived in Bagisto 2.5.1, so a store still on a `config/concord.php` from Bagisto 2.5.0 binds these parameters until it adds the key.
+
 <a id="testing-your-complete-setup"></a>
 
 ## Test It

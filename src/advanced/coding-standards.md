@@ -108,7 +108,13 @@ On a plain element, such as a Vue component written as `<v-order-items-list>`, B
 **File:** `packages/Webkul/Shop/src/Resources/views/customers/account/rma/create.blade.php`
 
 ```blade
-<v-order-items-list :key="refreshComponent" :order-id="isSelect"></v-order-items-list>
+<v-order-items-list
+    :key="refreshComponent"
+    :order-id="isSelect"
+    :errors="errors"
+    :set-field-error="setFieldError"
+>
+</v-order-items-list>
 ```
 
 ### Authorization
@@ -117,11 +123,11 @@ Every admin route needs an entry in an `acl.php`; hiding a button isn't access c
 
 ### Database Portability
 
-Code has to run on MySQL, MariaDB and PostgreSQL. Use `db_grammar()` for SQL that differs between them, and cast boolean columns on the model. See [Database Compatibility](./database-compatibility.md).
+Code has to run on MySQL, MariaDB and PostgreSQL. Use `db_grammar()` for SQL that differs between them, and cast boolean columns on the model. Never settle a duplicate by catching a constraint violation, since a failed statement aborts the whole PostgreSQL transaction; write it with `upsert()` instead. See [Database Compatibility](./database-compatibility.md).
 
 ## Translations
 
-Every user-facing string goes through `trans()` or `@lang`, with its key in every locale folder under the package's `Resources/lang/`; [Localization](../package-development/localization.md#add-the-other-locales) lists the 22 locales.
+Every user-facing string goes through `trans()` or `@lang`, with its key in every locale folder under the package's `Resources/lang/`; [Localization](../package-development/localization.md#add-the-other-locales) lists the 23 locales.
 
 ```bash
 # The root lang/ directory and every package
@@ -144,7 +150,7 @@ An empty string counts as a translation, so the checker doesn't catch untranslat
 | Check | Command | CI workflow |
 |---|---|---|
 | Code style | `vendor/bin/pint --test` | `pint-tests.yml` |
-| Pest tests | `vendor/bin/pest` | `pest-tests.yml` |
+| Pest tests | `vendor/bin/pest --parallel` | `pest-tests.yml` |
 | Translations | `php artisan bagisto:translations:check` | `translation-tests.yml` |
 | Playwright end-to-end tests, from `packages/Webkul/Admin`, `Shop` or `Installer` | `npm run test:e2e` | `playwright-tests.yml` |
 | Playwright spec types and formatting | `npm run typecheck`, `npm run format:check` | None |
@@ -154,7 +160,7 @@ There is no static analysis step: `composer.json` has no PHPStan or Larastan, an
 ## Things to Watch
 
 - **Only `lang/` and the packages directly under `packages/Webkul` are checked.** A package in another vendor directory, or installed into `vendor/`, is never read, and the command still reports success.
-- **A package with only an `en` folder fails** with a missing folder for each of the other 21 locales.
+- **A package with only an `en` folder fails** with a missing folder for each of the other 22 locales. Swahili (`sw`) joined the list in Bagisto 2.5.1, so a package written for 2.5.0 needs a `sw` folder too.
 - **Insert a new key at the same line in every locale**, or the line-by-line comparison fails even though the key exists everywhere.
 - **CI installs the latest Pint**, not the version locked in `composer.lock`. If CI reports a style change your local `vendor/bin/pint --test` doesn't, run the latest Pint the way CI does, with `composer global require laravel/pint` and then that Pint's `pint --test`, without changing `composer.lock`.
 - **A green Pint run says nothing about docblocks, member order or comments.** Those are the conventions a reviewer sends back.

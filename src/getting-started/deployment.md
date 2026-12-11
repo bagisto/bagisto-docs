@@ -19,7 +19,7 @@ Start from `.env.example` and set at least these keys:
 | `DB_*` | Your database | `DB_CONNECTION` is `mysql`, `mariadb` or `pgsql` |
 | `CACHE_STORE`, `SESSION_DRIVER` | `redis` or `database` | `.env.example` uses `database` for both. Keep `SESSION_DRIVER=database` if a password reset should sign the user out of their other sessions: `Webkul\Core\Helpers\SessionPurger` does nothing on any other driver |
 | `QUEUE_CONNECTION` | `redis` or `database` | `.env.example` sets `sync`, which runs every job inside the web request |
-| `BROADCAST_CONNECTION` | `null`, `reverb` or `pusher` | `null` refreshes the admin notification bell only on page load; `reverb` or `pusher`, with that connection's keys, updates it as orders arrive |
+| `BROADCAST_CONNECTION` | `null`, `reverb` or `pusher` | `null` refreshes the admin notification bell only on page load; `reverb` or `pusher`, with that connection's keys, updates it as notifications arrive |
 | `RESPONSE_CACHE_DRIVER` | `redis` or `file` | Where the full page cache stores pages; defaults to `file` |
 | `MAIL_MAILER` | `bagisto-dynamic-smtp` | Sends mail with the SMTP settings saved in the admin, falling back to the `MAIL_*` values |
 | `SESSION_SECURE_COOKIE` | `true` | The session cookie is only sent over HTTPS |
@@ -81,7 +81,7 @@ Keep a worker running under Supervisor or systemd, on both queues core uses:
 php artisan queue:work --queue=default,broadcastable --tries=3
 ```
 
-Mail, search indexing and imports run on `default`; the admin's order notifications are broadcast from `broadcastable` (`Webkul\Notification\Events\CreateOrderNotification::broadcastQueue()`). Nothing reaches the browser until `BROADCAST_CONNECTION` names a `reverb` or `pusher` connection: with the shipped `null`, the job is queued and then discarded. After each deploy, run `php artisan queue:restart` so the workers load the new code. See [Running Workers in Production](../advanced/queue-jobs-scheduling.md#running-workers-in-production) and [Real-Time Admin Notifications](../advanced/queue-jobs-scheduling.md#real-time-admin-notifications).
+Mail, search indexing and imports run on `default`; admin notifications are broadcast from `broadcastable` (`Webkul\Admin\Events\NotificationCreated::broadcastQueue()`). Nothing reaches the browser until `BROADCAST_CONNECTION` names a `reverb` or `pusher` connection: with the shipped `null`, the job is queued and then discarded. After each deploy, run `php artisan queue:restart` so the workers load the new code. See [Running Workers in Production](../advanced/queue-jobs-scheduling.md#running-workers-in-production) and [Real-Time Admin Notifications](../advanced/queue-jobs-scheduling.md#real-time-admin-notifications).
 
 ### 7. Run the Scheduler
 
@@ -91,7 +91,7 @@ Add Laravel's scheduler to the server's crontab:
 * * * * * cd /path/to/bagisto && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-`php artisan schedule:list` shows what it runs: the catalog rule and price indexes, overdue invoice reminders, campaign emails, Omnibus price snapshots and, when enabled in the admin, exchange rate updates. Without the scheduler, date-bound prices and catalog rules stop updating. See [Scheduled Tasks](../advanced/queue-jobs-scheduling.md#scheduled-tasks).
+`php artisan schedule:list` shows what it runs: the catalog rule and price indexes, overdue invoice reminders, campaign emails, Omnibus price snapshots, the daily `search-images:prune` and, when enabled in the admin, exchange rate updates. Without the scheduler, date-bound prices and catalog rules stop updating and image search uploads are never deleted. Run the entry as the web server's user: `search-images:prune` fails on a folder it can't delete, such as one PHP wrote under another user. See [Scheduled Tasks](../advanced/queue-jobs-scheduling.md#scheduled-tasks).
 
 ### 8. Index the Catalog
 
@@ -108,6 +108,7 @@ Without `--type`, the command rebuilds the `inventory`, `price`, `flat` and `sea
 - The full page cache stores pages in `RESPONSE_CACHE_DRIVER` and is managed in the admin; see [Configure Full Page Cache](../performance/configure-fpc.md) and [Cache Strategy](../advanced/cache-strategy.md).
 - `bootstrap/app.php` registers Laravel's health route at `/up`, for load balancers and uptime monitors.
 - `php artisan down` also puts every channel into maintenance mode, while the admin URL stays reachable. `php artisan up` reverses both.
+- From Bagisto 2.5.2, the admin checks the store's health after a signed-in admin's request, at most every five minutes, and raises a notification while the queue worker or the scheduler is stopped, jobs have failed, mail isn't configured or a production store has debug mode on. The checks are listed in `packages/Webkul/Admin/src/Config/system-health.php`; see [Debugging](../advanced/debugging.md).
 
 ### 10. Secure the Store
 
@@ -206,7 +207,7 @@ server {
 ```
 
 - `client_max_body_size` matches the production image's `upload_max_filesize` of 100M; keep the two in step.
-- Resized images under `/cache/` aren't files: `index.php` creates each one, so their `Cache-Control` comes from `imagecache.lifetime`, not from Nginx. See [Image Cache](../theme-development/image-cache-templates.md#how-cached-images-are-served).
+- Resized images under `/cache/` aren't files: `index.php` creates each one, so their `Cache-Control` comes from `imagecache.lifetime`, not from Nginx. From Bagisto 2.5.1 the image URLs follow `imagecache.route`, so if you change it, rename the `/cache/` location to match. See [Image Cache](../theme-development/image-cache-templates.md#how-cached-images-are-served).
 - There is no `location` for `robots.txt` or `sitemap.xml`: Bagisto generates both for each channel, so they must reach `index.php`.
 - Use the PHP-FPM socket of the PHP version you run: `php8.4-fpm.sock` for Bagisto 2.5, `php8.3-fpm.sock` or `php8.4-fpm.sock` for Bagisto 2.4.
 
@@ -271,9 +272,10 @@ sudo systemctl restart apache2
 ## Things to Watch
 
 - **Don't cache pages in the web server.** Nginx's FastCGI cache, LiteSpeed's LSCache or Apache's `mod_cache` serve the first visitor's HTML, CSRF token included, to everyone; use the [full page cache](../performance/configure-fpc.md#things-to-watch) instead, or [Varnish](../performance/configure-varnish.md) for a reverse proxy.
-- **Don't run `bagisto:install --no-interaction` in production.** Once `APP_ENV` is `production`, its `db:wipe` and `migrate:fresh` steps stop at their confirmation, which `--no-interaction` answers with no, so no tables are created. Use step 2 instead.
-- **The production Docker image starts no queue worker and no scheduler.** Its Supervisor runs only the web server, PHP and the bundled database, so provide steps 6 and 7 yourself.
+- **Don't run `bagisto:install` in production.** It drops every table. Once `APP_ENV` is `production`, it asks for confirmation before it starts, which `--no-interaction` answers with no, and `--force` skips; on Bagisto 2.5.0 the `db:wipe` and `migrate:fresh` steps asked instead, so an unattended run created no tables. Use step 2 instead.
+- **The production Docker images run the queue worker and the scheduler.** From Bagisto 2.5.1 their Supervisor runs `queue:work` and cron with `schedule:run` beside the web server, PHP and the bundled database, and from 2.5.2 Reverb as well, so steps 6 and 7 are done; earlier images run neither. Where several containers share a database, or something else already runs `schedule:run`, set `SCHEDULER_AUTOSTART=false` as `docker/production/README.md` describes, or each task runs more than once.
 - **More than one web server** (see [Configure Load Balancing](../performance/configure-load-balancing.md)):
+  - From Bagisto 2.5.3, placing an order and the cart and checkout routes take locks in the default cache store, so `CACHE_STORE` must be one every server shares and that supports atomic locks: `database`, `redis`, `memcached` or `dynamodb`. The `file` store locks within one server only.
   - Keep media on Amazon S3 or Cloudflare R2, and give every server the same `private` disk, where imports keep their files ([Files](../performance/configure-load-balancing.md#files)).
   - Add the cron entry on one server only. Bagisto registers its tasks without `onOneServer()`, so every server with the entry runs each task again ([Queue and scheduler](../performance/configure-load-balancing.md#queue-and-scheduler)).
   - Set `APP_MAINTENANCE_DRIVER=cache` with a shared cache store. The default, `file`, keeps maintenance mode on one server, and saving a channel switches it the same way.

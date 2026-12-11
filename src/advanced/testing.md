@@ -40,7 +40,7 @@ packages/Webkul/<Package>/tests/
 
 Neither kind of test brings its own store: the Pest tests and the Admin and Shop specs run against an installed one that already holds data, and the Installer spec against an application that isn't installed yet.
 
-- **Pest tests** use the database in `.env` and roll back each test; see [Testing with Pest](./testing-with-pest.md#the-test-database).
+- **Pest tests** use the database in `.env`, or with `--parallel` a database of their own for each process, and roll back each test; see [Testing with Pest](./testing-with-pest.md#the-test-database).
 - **Playwright end-to-end tests** drive the store served at `APP_URL`, so they write to that store's database and roll back nothing.
 
 In both, assert on the records the test created, never on counts or the first row of a listing. **Don't run Pest tests and Playwright end-to-end tests against the same database at the same time.** The specs change settings and prices that the Pest tests read, and the failures look like broken code.
@@ -51,11 +51,11 @@ The workflows are in the application's `.github/workflows/`:
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `pest-tests.yml` | Every push and pull request | Installs a fresh store with `APP_ENV=testing` on PHP 8.4, against MySQL 8.0, MariaDB 10.11 and PostgreSQL 16, then runs `vendor/bin/pest` in a single process |
-| `playwright-tests.yml` | A pull request labelled **Need Playwright Testing**, a `v*` tag, or a manual run | `installer_gate` runs the Installer spec in English and Arabic on each database. When it passes, `playwright_tests` installs the store with demo samples and runs Admin and Shop in 10 shards on each database. Both serve the store with nginx and PHP-FPM. |
+| `pest-tests.yml` | Every push and pull request | Installs a fresh store with `APP_ENV=testing` on PHP 8.4 and 8.5, against MySQL 8.0, 8.4 and 9.7, MariaDB 10.11, 11.8 and 12.3, and PostgreSQL 10, 14 and 18, then runs `vendor/bin/pest --parallel` |
+| `playwright-tests.yml` | A pull request labelled **Need Playwright Testing**, a `v*` tag, or a manual run | On PHP 8.5, `installer_gate` runs the Installer spec in English and Arabic on MySQL 9.7, MariaDB 12.3 and PostgreSQL 18. When it passes, `playwright_tests` installs the store with demo samples and runs Admin and Shop in 10 shards on each of those databases. Both serve the store with nginx and PHP-FPM. |
 | `pint-tests.yml`, `translation-tests.yml` | Every push and pull request | `pint --test` and `php artisan bagisto:translations:check`; see [Coding Standards](./coding-standards.md) |
 
-Every Playwright job uploads its HTML report, the per-test results and `storage/logs/laravel.log` as an artifact kept for one day. The pull request process, including the checks to run before you open one, is in [`CONTRIBUTING.md`](https://github.com/bagisto/bagisto/blob/master/CONTRIBUTING.md).
+A Playwright job that fails uploads its HTML report, the per-test results and `storage/logs/laravel.log` as an artifact kept for one day, and an Admin or Shop shard adds the nginx and PHP-FPM logs. The pull request process, including the checks to run before you open one, is in [`CONTRIBUTING.md`](https://github.com/bagisto/bagisto/blob/master/CONTRIBUTING.md).
 
 ## Related Pages
 

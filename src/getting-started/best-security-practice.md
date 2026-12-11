@@ -7,13 +7,13 @@ Bagisto has several protections switched on by default, and a few that you switc
 | Protection | What it does | Where |
 |---|---|---|
 | Security headers | Adds `Strict-Transport-Security`, `X-Frame-Options`, `X-Content-Type-Options`, `X-XSS-Protection` and `Referrer-Policy` to every response | `Webkul\Core\Http\Middleware\SecureHeaders`, appended in `bootstrap/app.php` |
-| CSRF protection | Checks the CSRF token on every `web` route, except `stripe/*`, the PayU, PhonePe and PayGlocal callback and webhook routes, and the web installer's `install/api/*` routes | `bootstrap/app.php` for `stripe/*`; the others call `withoutMiddleware(PreventRequestForgery::class)` in their package's `Routes/web.php` |
+| CSRF protection | Checks the CSRF token on every `web` route, except `stripe/*`, the PayPal Standard IPN, the Razorpay webhook, the PayU, PhonePe and PayGlocal callback and webhook routes, and the web installer's `install/api/*` routes | `bootstrap/app.php` for `stripe/*`; the others call `withoutMiddleware(PreventRequestForgery::class)` in their package's routes file |
 | Admin permissions | Refuses an admin route that isn't mapped in the ACL, for every role without full access | `Webkul\User\Http\Middleware\Bouncer` |
 | Privilege escalation | Refuses a role or admin user carrying a permission the signed-in admin doesn't hold, and trims the roles form's permission tree to what they may grant | `Webkul\User\Bouncer` (`canGrantRole()`, `canGrantPermissions()`, `getGrantableAclItems()`) |
 | Two-factor authentication | Lets each admin protect their account with an authenticator app | `Webkul\User\TwoFactorAuthentication` |
 | Session revocation | Stops a request still in flight from writing a signed-out session back, and on the `database` session driver drops a user's other sessions when they reset their password | `Webkul\Core\Http\Middleware\PreventSessionRevival`, `Webkul\Core\Helpers\RevokedSessions`, `Webkul\Core\Helpers\SessionPurger` |
 | HTML purification | `clean_content()` runs HTML through HTMLPurifier with the allowlist in `config/purify.php`, then strips Blade syntax and PHP tags | `packages/Webkul/Core/src/Http/helpers.php` |
-| SVG sanitizing | Removes scripts and remote references from SVG files uploaded through the editor, review attachments, image search, locale logos, configuration fields and product `image` and `file` attributes | `Webkul\Core\Traits\Sanitizer` |
+| SVG sanitizing | Removes scripts and remote references from SVG files uploaded through the editor, review attachments, image search, locale logos, configuration fields and product `image` and `file` attributes. From Bagisto 2.5.1 it refuses an SVG it can't parse or that uses a custom DTD entity | `Webkul\Core\Traits\Sanitizer` |
 | Spreadsheet formula escaping | Prefixes a cell with `'` when its text starts with `=`, `+`, `-`, `@`, `\|` or `%`, so an exported value can't run as a formula when the file is opened | `Webkul\Core\Traits\Sanitizer::sanitizeSpreadsheetValue()`, used by the DataGrid, product and reporting exports |
 | Installer lock | Refuses the web installer once the store is installed | `Webkul\Installer\Http\Middleware\CanInstall` |
 | Sign-in throttling | Refuses sign-in for the rest of the minute after five failed admin attempts, or six failed customer attempts, for the same email and IP address | `ThrottlesLogins` in the Admin and Shop `SessionController` and the Shop API `CustomerController` |
@@ -29,7 +29,7 @@ Every admin route is prefixed with `config('app.admin_url')`, which reads `APP_A
 APP_ADMIN_URL=backoffice
 ```
 
-After changing it, clear the cached configuration and routes with `php artisan optimize:clear`, and in production run `php artisan optimize` again. The admin sign-in page is then at `/backoffice/login`.
+After changing it, clear the cached configuration and routes with `php artisan optimize:clear`, and in production run `php artisan optimize` again. The admin sign-in page is then at `/backoffice/login`. Every path under the prefix belongs to the admin panel, and `is_admin_request()` answers whether a request is one of them; from Bagisto 2.5.1 a storefront path under it, such as `/backoffice/shoes`, answers not found.
 
 A different prefix keeps automated scans away from the sign-in page. It doesn't replace two-factor authentication or an IP allowlist.
 

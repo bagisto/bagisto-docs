@@ -32,7 +32,7 @@ Protected helpers build option lists and clean values: `categoryOptions()`, `lim
 | `category_carousel` | `Webkul\Theme\Sections\CategoryCarousel` | filters (`sort`, `limit`, `parent_id`) |
 | `footer_links` | `Webkul\Theme\Sections\FooterLinks` | singleton, pinned, layout; nested repeater of columns and links |
 | `static_content` | `Webkul\Theme\Sections\StaticContent` | two `code` fields, `html` and `css`, sanitized on save |
-| `services_content` | `Webkul\Theme\Sections\ServicesContent` | layout; repeater of icon, title, description |
+| `services_content` | `Webkul\Theme\Sections\ServicesContent` | singleton, pinned, layout; repeater of icon, title, description |
 
 Their codes are also the cases of `Webkul\Theme\Enums\SectionTypeEnum`, which the configuration file uses to refer to them.
 
@@ -300,9 +300,12 @@ The type class decides what the editor shows; **the theme's views decide what th
 
 ```blade
 @foreach ($sections as $section)
-    @php ($data = $section->options) @endphp
+    @php
+        $data = $section->options;
 
-    @php ($marks = ($preview ?? false) && ! $section->getTypeInstance()?->rendersInLayout())
+        $marks = ($preview ?? false)
+            && ! $section->getTypeInstance()?->rendersInLayout();
+    @endphp
 
     @if ($marks)
         <div
@@ -351,8 +354,8 @@ A section whose type isn't in that switch renders nothing, so a theme that adds 
     @break
 ```
 
-- **Keep the preview working.** The editor's live preview renders the same view with `$preview` set; the `$marks` wrapper's `data-section-id` lets the `preview-bridge` script scroll to and highlight a section. Keep the wrapper and the `@include('shop::home.preview-bridge')`.
-- **Image fields store bare disk paths**, without a host, so they survive a domain change and work on a remote disk. Resolve them with `bagisto_theme_storage()->url($path)` for the original, or `bagisto_theme_storage()->imageUrls($path)`, which returns `['url' => ..., 'srcset' => ['large' => ..., 'medium' => ..., 'small' => ...]]` through the image cache, or `null` for an empty path.
+- **Keep the preview working.** The editor's live preview renders the same view with `$preview` set; the `$marks` wrapper's `data-section-id` lets the `preview-bridge` script scroll to and highlight a section. Keep the wrapper and the `@include('shop::home.preview-bridge')`. From Bagisto 2.5.1 the preview also passes `$catalogQuery`, which the product and category carousels merge into their API url, as in `route('shop.api.products.index', array_merge((array) ($data['filters'] ?? []), $catalogQuery ?? []))`, so they list the previewed channel's products and categories, with images cut as the previewed theme cuts them. Keep that merge in your copy, and add it to a custom type that calls the catalog API.
+- **Image fields store bare disk paths**, without a host, so they survive a domain change and work on a remote disk. Resolve them with `bagisto_theme_storage()->url($path)` for the original, or `bagisto_theme_storage()->imageUrls($path)`, which returns `['url' => ..., 'srcset' => ['large' => ..., 'medium' => ..., 'small' => ...]]` through the image cache, or `null` for an empty path. For one resized url, call `image_url($path, $template)`, from Bagisto 2.5.1, rather than building `cache/...` by hand: it follows `imagecache.route`, names the theme the preview pins, and returns `null` while the image cache route is off.
 - **Authored markup carries references, not URLs.** A static content section's `html` and `css` may hold `__media__/…` references, so a theme that renders them itself passes them through `bagisto_theme_storage()->resolveMarkup()`, as the core home view does. The upload endpoint, `POST admin/appearance/sections/{id}/media`, answers with `ref` for markup and `path` for an image field.
 - **Layout-drawn types read themselves.** The footer and the services strip aren't part of the home-page loop; `components/layouts/footer/index.blade.php` and `components/layouts/services.blade.php` load their section with `SectionRepository::findOneOfType()` and `findAllOfType()`. A custom type with `$layout = true` needs the same in the layout component that draws it, overridden under the theme's `views_path`, and must tolerate a section whose options are still empty.
 
@@ -468,7 +471,7 @@ Event::listen(['appearance.theme.activate.after', 'core.channel.create.after'], 
 | Routes | `admin.appearance.sections.*` in `packages/Webkul/Admin/src/Routes/web/appearance-routes.php` |
 | ACL | `appearance.sections`, `appearance.sections.create`, `.edit`, `.delete` |
 | Drafts and publishing | `Webkul\Theme\Repositories\SectionRepository`: `saveDraft()`, `publishDraft()`, `discardDraft()`, `publishDrafts()`, `discardDrafts()`, `getDraftedForPreview()` |
-| Storefront preview | `shop.appearance.preview` route (`GET appearance-preview`), gated by the `appearance.sections` permission |
+| Storefront preview | `shop.appearance.preview` route (`GET appearance-preview`), gated by the `appearance.sections` permission, under the `preview` middleware group (`PreviewImageTheme`, `PreviewChannel`) that the product and category APIs also run |
 | Page cache | `Webkul\FPC\Listeners\Section` flushes the home page, or everything when the type `rendersInLayout()` |
 
 The editor fires `section.create`, `section.update`, `section.delete`, `section.draft.save`, `section.draft.discard`, `section.media.upload` and `section.reorder` in `before` and `after` pairs; publishing fires `section.update.before` and `.after` for each published section, which is what clears the page cache. What each event passes is listed under [Appearance](../advanced/event-listeners.md#appearance) in Event Listeners.

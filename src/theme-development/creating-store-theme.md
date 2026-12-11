@@ -139,19 +139,19 @@ A theme is only active where something sets it. Storefront routes run the `theme
 
 ### Blade Components
 
-Components such as `<x-shop::layouts>` or `<x-shop::products.card>` are anonymous components registered from `packages/Webkul/Shop/src/Resources/views/components`. They resolve through the same finder, but their names are relative to that `components` directory, so the override path **drops** the `components` segment:
+Components such as `<x-shop::layouts>` or `<x-shop::products.card>` are anonymous components whose files live in `packages/Webkul/Shop/src/Resources/views/components`. Laravel compiles `<x-shop::products.card>` to the view `shop::components.products.card`, so a component is an ordinary `shop::` view and resolves through the same finder, in the same order. The override path **keeps** the `components` segment:
 
 | Component | Package file | Theme override |
 |---|---|---|
-| `<x-shop::layouts>` | `views/components/layouts/index.blade.php` | `<views_path>/layouts/index.blade.php` |
-| `<x-shop::products.card>` | `views/components/products/card.blade.php` | `<views_path>/products/card.blade.php` |
-| `<x-shop::layouts.header>` | `views/components/layouts/header/index.blade.php` | `<views_path>/layouts/header/index.blade.php` |
+| `<x-shop::layouts>` | `views/components/layouts/index.blade.php` | `<views_path>/components/layouts/index.blade.php` |
+| `<x-shop::products.card>` | `views/components/products/card.blade.php` | `<views_path>/components/products/card.blade.php` |
+| `<x-shop::layouts.footer>` | `views/components/layouts/footer/index.blade.php` | `<views_path>/components/layouts/footer/index.blade.php` |
 
-A file at `<views_path>/components/layouts/index.blade.php` is ignored. The theme's registered view namespace (step 2 above) isn't searched for components, so a component override must be under `views_path`.
+A file at `<views_path>/layouts/footer/index.blade.php`, without `components`, is never read for the component. Because the theme mirrors the package's tree, a component and a page view never compete for one file. Admin components work the same way: `<x-admin::layouts>` is `admin::components.layouts.index`.
 
 ### Error Pages
 
-Bagisto's exception handler, `packages/Webkul/Core/src/Exceptions/Handler.php`, only takes over when `APP_DEBUG` is `false`; in debug mode Laravel's own error pages are shown, so set `APP_DEBUG=false` locally to see your theme's. It renders `shop::errors.{code}` for 401, 403, 404 and 503 responses and `shop::errors.500` for anything else, falling back to `shop::errors.index`, the only error view the Shop package ships. Add `errors/index.blade.php` to your theme to restyle every error page, or `errors/404.blade.php` for one status. Unknown storefront URLs reach the Shop package's `Route::fallback`, which runs the `shop` middleware group, so a 404 page is rendered with the theme active.
+Bagisto's exception handler, `packages/Webkul/Core/src/Exceptions/Handler.php`, only takes over when `APP_DEBUG` is `false`; in debug mode Laravel's own error pages are shown, so set `APP_DEBUG=false` locally to see your theme's. It renders `shop::errors.{code}` for 401, 403, 404 and 503 responses and `shop::errors.500` for a server error, falling back to `shop::errors.index`, the only error view the Shop package ships. Any other client error, such as the 419 of an expired form, keeps its status and gets Laravel's own error page. Add `errors/index.blade.php` to your theme to restyle every error page, or `errors/404.blade.php` for one status. Unknown storefront URLs reach the Shop package's `Route::fallback`, which runs the `shop` middleware group and answers 404 for a path that is no category, product or URL rewrite, so a 404 page is rendered with the theme active. Before Bagisto 2.5.3 a path that isn't a slug, such as `/promo.html`, showed the home page instead. A missing image under the image cache route gets the channel theme's 404 page too.
 
 ### Package Views Without Publishing
 
@@ -161,7 +161,7 @@ A theme package doesn't have to publish its views into `resources/themes`. If it
 $this->loadViewsFrom(__DIR__.'/../Resources/views', 'custom-theme');
 ```
 
-then, whenever `custom-theme` is active, every `shop::` lookup checks that namespace before the Shop package. Use `views_namespace` when the registered namespace differs from the theme code. This doesn't apply to the `default` theme or to Blade components. [Skipping the Publish Step](./creating-custom-theme-package.md#skipping-the-publish-step) shows it in a package.
+then, whenever `custom-theme` is active, every `shop::` lookup checks that namespace before the Shop package. Use `views_namespace` when the registered namespace differs from the theme code. Blade components are looked up there too, under the same `components` directory. This doesn't apply to the `default` theme. [Skipping the Publish Step](./creating-custom-theme-package.md#skipping-the-publish-step) shows it in a package.
 
 ### Views from Other Packages
 
@@ -171,6 +171,7 @@ A view in another package's namespace, such as `faq::shop.index` from the [Packa
 
 - **Mirror the path exactly.** A theme file replaces a package view only when its path under `views_path` matches the view's path inside the package.
 - **A static home page drops the merchant's sections.** The stock `home/index.blade.php` draws the sections arranged in the Appearance editor. To keep them, copy the package file into your theme and edit the copy; [Rendering a custom type](./theme-sections.md#rendering-a-custom-type-on-the-storefront) shows what it must keep.
+- **A copied view stops following the package.** Compare each override with the package file after an update. Copies made before Bagisto 2.5.3 of `checkout/onepage/index.blade.php` and `customers/account/orders/view.blade.php` miss the order note, and one of `categories/view.blade.php` misses the category description settings, which the shipped view renders through `shop::categories.description`. Copies made before 2.5.2 of `customers/account/addresses/create.blade.php`, `edit.blade.php`, `checkout/onepage/address/form.blade.php` or `checkout/cart/summary/estimate-shipping.blade.php` offer every country, where the shipped views read the channel's allowed ones from `\Webkul\Customer\Facades\AddressSettings::allowedCountries()` and the `shop.api.customers.addresses.allowed_countries` route.
 - **Until the theme has its own build, use existing classes.** Tailwind only emits classes it finds in the Shop package, so a class used only in your theme's files isn't in the stylesheet. Reuse storefront classes or add plain CSS.
 - **Sections stay with their theme.** Activating a theme only sets the channel's `theme` column (`ThemeController::activateOn()`), and the footer and services strip load their sections by theme code. A channel switched to `custom-theme` starts with no footer links and an empty services strip; see [Sections stay with their theme](https://docs.bagisto.com/appearance/themes#sections-stay-with-their-theme) and [Starting Sections for a Theme](./theme-sections.md#starting-sections-for-a-theme).
 - **Clear the cache after editing `config/themes.php`.** A cached configuration keeps serving the old theme list.

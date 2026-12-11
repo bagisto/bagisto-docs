@@ -191,7 +191,7 @@ $this->loadViewsFrom(__DIR__.'/../Resources/views', 'custom-theme');
 With `custom-theme` active, `shop::home.index` resolves to the package file directly. To use another namespace name, register it under that name and add `'views_namespace' => 'that-name'` to the theme's entry.
 
 - **Delete the published copies**, such as `resources/themes/custom-theme/views/home/index.blade.php`, but keep the directory. `views_path` is searched first, so a stale copy keeps answering, and it stays the place where a store can override one file of your package.
-- **Components still need `views_path`.** The theme namespace isn't searched for Blade components, so an override of `<x-shop::layouts>` or any other component must be published there (keep a `publishes()` call for those files).
+- **Components are covered too.** A component override in the package, such as `Resources/views/components/layouts/index.blade.php` for `<x-shop::layouts>`, is read from the theme namespace like any other view, so it needs no `publishes()` call.
 - **Not for the `default` theme.** The shortcut is skipped when the active theme code is `default`.
 
 The full order is in [How Views Are Resolved](./creating-store-theme.md#how-views-are-resolved).

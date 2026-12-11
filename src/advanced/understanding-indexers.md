@@ -10,7 +10,7 @@ Bagisto keeps precomputed copies of the product data the storefront reads most, 
 | Inventory | `product_inventory_indices` | `Webkul\Product\Helpers\Indexers\Inventory` | The saleable quantity of simple and virtual products per channel |
 | Flat | `product_flat` | `Webkul\Product\Helpers\Indexers\Flat` | One row per product, channel and locale with its attribute values, plus columns derived from other tables: `quantity`, `images_count`, `base_image`, `attribute_family_name` and `category_name` |
 | Catalog rule | `catalog_rule_products`, `catalog_rule_product_prices` | `Webkul\CatalogRule\Helpers\CatalogRuleIndex` | Which catalog rules apply to which products, and the resulting rule prices by date |
-| Search | The external search engine's index | The indexer `SearchEngineManager::indexer()` returns | The product documents Elasticsearch searches. With the database engine the manager returns `NullIndexer`, which does nothing |
+| Search | The external search engine's index | The indexer `SearchEngineManager::indexer()` returns | The product documents Elasticsearch, or from Bagisto 2.5.3 an engine a package registers, searches. With the database engine, or an engine registered without an `indexer`, the manager returns `NullIndexer`, which does nothing |
 
 The price, inventory and flat indexers extend one base class, and search indexers implement one contract:
 
@@ -190,6 +190,7 @@ Then call `app(\Webkul\Product\Helpers\Indexers\Flat::class)->refresh($product)`
 
 - **`--type=inventory` and `--type=search` do nothing without `--mode=full`.** Selective mode skips both.
 - **The flat index is current straight away; the others are not.** With a real queue driver, prices, stock and search results change when a worker has run the jobs. Check `php artisan queue:failed` when they never do.
+- **Index jobs retry a lock conflict.** `UpdateCreatePriceIndex`, `UpdateCreateInventoryIndex` and the three catalog rule jobs run their write through `retryOnDeadlock()` from `Webkul\DataTransfer\Jobs\Concerns\RetriesOnDeadlock`, up to five attempts, when the database reports a deadlock or another concurrency error, on MySQL, MariaDB and PostgreSQL alike; the search jobs don't. A job of your own that writes these tables beside them can use the same trait, as long as the work it wraps is safe to run again from the top. On Bagisto 2.5.0 the index jobs didn't retry.
 - **Index jobs reindex only the ids you pass.** Pass a configurable product's variant ids and a simple product's parents along with the product, as `Product::getAllRelatedProductIds()` does, or composite prices go stale.
 - **Direct SQL writes fire no events.** An import script or migration that updates `products` or `product_attribute_values` directly leaves every index stale until you refresh it, or run `php artisan product:price-rule:index` and then `php artisan indexer:index --mode=full`.
 - **A new product type brings its own price indexer.** `Price::getTypeIndexer()` asks the product type's `getPriceIndexer()` for it; see [Understanding the AbstractType Class](../product-type-development/understanding-abstract-type-class.md#pricing-and-display-methods).

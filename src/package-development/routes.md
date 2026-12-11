@@ -10,8 +10,9 @@ On this page you give the FAQ two addresses, `/admin/faq` and `/faq`, answered f
 | Middleware | Registered by | What it does |
 |---|---|---|
 | `admin` | User package | `Webkul\User\Http\Middleware\Bouncer`: requires a signed-in admin, enforces two-factor authentication and checks the route against the ACL |
-| `shop` | Shop package | A group of `Theme`, `Locale` and `Currency`, which set the channel's theme, locale and currency for the request |
-| `theme`, `locale`, `currency` | Shop package | The same three, one at a time |
+| `shop` | Shop package | A group of `Theme`, `Locale` and `Currency`, which set the channel's theme, locale and currency for the request, and `Webkul\Checkout\Http\Middleware\ResolveBuyNowCart`, which points the cart at the Buy Now cart a `buy_now` token in the request names |
+| `theme`, `locale`, `currency` | Shop package | The first three, one at a time |
+| `cart.buy_now` | Checkout package | `ResolveBuyNowCart` alone, for routes outside the `shop` group, such as a payment gateway's redirect and return routes |
 | `customer` | Shop package | Requires a signed-in customer |
 | `cache.response` | Shop package | Lets the [full page cache](../performance/configure-fpc.md) store the response; [Cache Strategy](../advanced/cache-strategy.md#full-page-cache) lists what is cached and what clears it |
 | `Webkul\Core\Http\Middleware\NoCacheMiddleware` | Core package, by class name | Sends `Cache-Control: no-store`, so a browser never shows an admin page from its cache |
@@ -19,7 +20,7 @@ On this page you give the FAQ two addresses, `/admin/faq` and `/faq`, answered f
 | `Webkul\Core\Http\Middleware\PreventSessionRevival` | `bootstrap/app.php`, appended to the `web` group | Remembers a session signed out during a request and invalidates one that a late write brought back, so a request still in flight can't hand the browser a signed-in session again |
 | `Webkul\Shop\Http\Middleware\EnsureGDPRIsEnabled` | Shop package, by class name | Answers `404` on the storefront GDPR routes while `general.gdpr.settings.enabled` is off |
 
-Admin routes run under `web`, `admin` and `NoCacheMiddleware`, prefixed with `config('app.admin_url')`, which is `admin` unless `APP_ADMIN_URL` changes it. Core's admin group also adds `PreventRequestsDuringMaintenance`, but that middleware lets every admin URL through, so a package leaves it out. Storefront routes run under `web`, `shop` and `PreventRequestsDuringMaintenance`, with no prefix, as core's do.
+Admin routes run under `web`, `admin` and `NoCacheMiddleware`, prefixed with `config('app.admin_url')`, which is `admin` unless `APP_ADMIN_URL` changes it. Core's admin group also adds `PreventRequestsDuringMaintenance`, which lets every admin URL through, and `Webkul\Admin\Http\Middleware\InspectSystemHealth`, which runs the system health checks after the response at most every five minutes, so a package leaves both out. Storefront routes run under `web`, `shop` and `PreventRequestsDuringMaintenance`, with no prefix, as core's do.
 
 <a id="creating-route-files"></a>
 <a id="admin-routes-file"></a>
@@ -121,9 +122,10 @@ class FaqServiceProvider extends ServiceProvider
 ## Things to Watch
 
 - **Admin routes fail closed.** The `admin` middleware maps every route name in every `acl.php` to a permission and refuses a route missing from that map with a `401`. Only a role whose permissions are set to **All** skips the check, so `/admin/faq` works for the default administrator and fails for any custom role until [Access Control List](./access-control-list.md) adds the package's entries.
-- **Read the prefix from configuration.** A literal `admin/` prefix breaks on a store that sets `APP_ADMIN_URL`.
+- **Read the prefix from configuration.** A literal `admin/` prefix breaks on a store that sets `APP_ADMIN_URL`. Bagisto treats a request as an admin one only when its path starts with the admin URL, as `is_admin_request()` decides, so a route nested further down a path, such as `api/admin/faq`, gets the storefront's theme and error pages.
 - **The storefront catch-all runs last.** The Shop package resolves product and category URLs with `Route::fallback()`, which Laravel tries only after every other route, so `/faq` is always reachable. The cost falls the other way: a product or category whose URL key is `faq` can no longer be opened at `/faq`, so choose storefront paths a merchant is unlikely to use as a URL key.
 - **Route names must be unique across the application.** When two routes share a name, `route()` returns whichever was registered last and `php artisan route:cache` fails.
+- **A route that changes the cart takes turns.** From Bagisto 2.5.3, the storefront's cart and checkout routes call Laravel's `->block()`, so requests from one session that change the cart run one after another. Chain `->block()` onto a route of your own that changes the cart; a request that waits more than ten seconds fails with `Illuminate\Contracts\Cache\LockTimeoutException`. The lock lives in the cache store, so every server must share one that supports atomic locks: `database`, `redis`, `memcached` or `dynamodb`.
 
 ## Next Step
 

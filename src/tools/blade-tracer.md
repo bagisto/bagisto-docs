@@ -44,7 +44,7 @@ On a storefront page:
 
 ![Blade Tracer Demo](/images/blade-tracer.png)
 
-To override the file you found, place a copy at the same relative path in your theme; see [How Views Are Resolved](../theme-development/creating-store-theme.md#how-views-are-resolved). A path under `views/components/` belongs to a Blade component, whose override path in the theme drops the `components` segment.
+To override the file you found, place a copy at the same relative path in your theme; see [How Views Are Resolved](../theme-development/creating-store-theme.md#how-views-are-resolved). A path under `views/components/` belongs to a Blade component, and its override keeps the `components` segment too.
 
 ## Disabling the Tracer
 

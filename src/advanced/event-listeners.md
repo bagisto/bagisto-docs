@@ -5,7 +5,7 @@ Bagisto announces what happens in the store with **string events**: dot-delimite
 **On this page**
 
 - **Registering:** [Register a Listener](#register-a-listener), [Firing Events from Your Package](#firing-events-from-your-package)
-- **Event groups:** [Catalog](#catalog), [Customers](#customers), [GDPR Requests](#gdpr-requests), [Cart and Checkout](#cart-and-checkout), [Sales](#sales), [Returns (RMA)](#returns-rma), [Promotions](#promotions), [Marketing and SEO](#marketing-and-seo), [CMS](#cms), [Settings](#settings), [Appearance](#appearance), [DataGrid Saved Filters](#datagrid-saved-filters), [Data Transfer](#data-transfer), [Booking Products](#booking-products), [Installer](#installer)
+- **Event groups:** [Catalog](#catalog), [Customers](#customers), [GDPR Requests](#gdpr-requests), [Cart and Checkout](#cart-and-checkout), [Sales](#sales), [Returns (RMA)](#returns-rma), [Promotions](#promotions), [Marketing and SEO](#marketing-and-seo), [CMS](#cms), [Settings](#settings), [Appearance](#appearance), [DataGrid Saved Filters](#datagrid-saved-filters), [Notifications](#notifications), [Data Transfer](#data-transfer), [Booking Products](#booking-products), [Installer](#installer)
 
 ## Register a Listener
 
@@ -214,7 +214,7 @@ A string name needs no event class for another package to import.
 
 ## Available Events
 
-Every string event the core packages dispatch, grouped by area, with what a listener receives. Two families aren't listed individually: every DataGrid dispatches `datagrid.{grid_name}.{stage}` events as it is built (see [DataGrid](../package-development/datagrid.md#extending-a-datagrid-you-do-not-own)), and every `view_render_event()` call in a Blade view dispatches an event of the same name (see [View Render Events](./view-render-events.md)). Bagisto 2.4 dispatches the same events except `catalog.product.price.reindex.before` and `.after` and `promotions.catalog_rule.reindex.before` and `.after`, which are new in Bagisto 2.5.
+Every string event the core packages dispatch, grouped by area, with what a listener receives. Two families aren't listed individually: every DataGrid dispatches `datagrid.{grid_name}.{stage}` events as it is built (see [DataGrid](../package-development/datagrid.md#extending-a-datagrid-you-do-not-own)), and every `view_render_event()` call in a Blade view dispatches an event of the same name (see [View Render Events](./view-render-events.md)). Bagisto 2.4 dispatches the same events except `checkout.cart.destroy.*` and `checkout.cart.validate.items.*`, new in Bagisto 2.5.1, and `core.exchange_rate.update_rates.*` and `notification.create.*`, new in Bagisto 2.5.2.
 
 ### Catalog
 
@@ -332,14 +332,18 @@ Dispatched by `Webkul\Checkout\Cart`, `Webkul\Sales\Repositories\OrderRepository
 | `checkout.cart.add.before` | Before a product is added to the cart | the product id |
 | `checkout.cart.calculate.items.tax.after` | After tax is calculated on the cart items | the cart |
 | `checkout.cart.calculate.items.tax.before` | Before tax is calculated on the cart items | the cart |
-| `checkout.cart.calculate.shipping.tax.after` | After tax is calculated on shipping | the cart |
-| `checkout.cart.calculate.shipping.tax.before` | Before tax is calculated on shipping | the cart |
+| `checkout.cart.calculate.shipping.tax.after` | After the shipping tax step runs, on every totals collection, with or without a shipping rate | the cart |
+| `checkout.cart.calculate.shipping.tax.before` | Before the shipping tax step runs, on every totals collection | the cart |
 | `checkout.cart.collect.totals.after` | After the cart totals are collected | the cart |
 | `checkout.cart.collect.totals.before` | Before the cart totals are collected | the cart |
-| `checkout.cart.delete.after` | After a cart item is removed | the cart item id |
-| `checkout.cart.delete.before` | Before a cart item is removed | the cart item id |
-| `checkout.cart.update.after` | After a cart item quantity is updated | the cart item |
-| `checkout.cart.update.before` | Before a cart item quantity is updated | the cart item |
+| `checkout.cart.delete.after` | After a cart item is removed or moved to the wishlist | the cart item id |
+| `checkout.cart.delete.before` | Before a cart item is removed or moved to the wishlist | the cart item id |
+| `checkout.cart.destroy.after` | After the cart itself is deleted, including when its last item goes | the cart id |
+| `checkout.cart.destroy.before` | Before the cart itself is deleted | the cart id |
+| `checkout.cart.update.after` | After a cart item quantity is updated | the cart item as saved |
+| `checkout.cart.update.before` | Before a cart item quantity is updated | the cart item with the new quantity, not yet saved |
+| `checkout.cart.validate.items.after` | After the cart items are checked against the catalog, unless the check removed the cart | the cart |
+| `checkout.cart.validate.items.before` | Before the cart items are checked, and invalid ones or an empty cart removed | the cart |
 | `checkout.load.index` | When the one-page checkout page loads | nothing |
 | `checkout.order.orderitem.save.after` | After an order item is saved | the order item |
 | `checkout.order.orderitem.save.before` | Before an order item is saved | the item data array, one argument per value |
@@ -349,6 +353,8 @@ Dispatched by `Webkul\Checkout\Cart`, `Webkul\Sales\Repositories\OrderRepository
 ### Sales
 
 The `save`, `cancel` and `update-status` events are dispatched by the Sales repositories, so they fire wherever an order, invoice, shipment or refund goes through them. The comment and duplicate email events come from the admin controllers, and the RMA `RequestController` also fires `sales.order.cancel.after`.
+
+From Bagisto 2.5.1, the admin's `InvoiceController::store()` writes the payment transaction itself when the form posts `can_create_transaction`, after `InvoiceRepository::create()` returns and in the same database transaction. So `sales.invoice.save.after` fires before that transaction row exists, and the invoice it carries has no `can_create_transaction` attribute; a listener that needs the admin's choice reads `request()->boolean('can_create_transaction')`.
 
 | Event | Fired | Listener receives |
 |---|---|---|
@@ -490,7 +496,7 @@ Dispatched by the admin `PageController`.
 
 ### Settings
 
-Dispatched by the admin settings controllers. `core.currency.delete.*` and `core.locale.delete.*` come from `CurrencyRepository` and `LocaleRepository`, `core.configuration.save.*` from `CoreConfigRepository`, and activating a theme also fires `core.channel.update.before` and `.after` from `ThemeController`.
+Dispatched by the admin settings controllers. `core.currency.delete.*` and `core.locale.delete.*` come from `CurrencyRepository` and `LocaleRepository`, `core.configuration.save.*` from `CoreConfigRepository`, `core.exchange_rate.update_rates.*` from the `exchange-rate:update` command as well as the exchange rates screen, and activating a theme also fires `core.channel.update.before` and `.after` from `ThemeController`.
 
 | Event | Fired | Listener receives |
 |---|---|---|
@@ -515,6 +521,8 @@ Dispatched by the admin settings controllers. `core.currency.delete.*` and `core
 | `core.exchange_rate.delete.before` | Before an exchange rate is deleted | the id |
 | `core.exchange_rate.update.after` | After an exchange rate is updated | the exchange rate |
 | `core.exchange_rate.update.before` | Before an exchange rate is updated | the id |
+| `core.exchange_rate.update_rates.after` | After the exchange rates are fetched from the rate provider and saved | nothing |
+| `core.exchange_rate.update_rates.before` | Before the exchange rates are fetched from the rate provider | nothing |
 | `core.locale.create.after` | After a locale is created | the locale |
 | `core.locale.create.before` | Before a locale is created | nothing |
 | `core.locale.delete.after` | After a locale is deleted | the id |
@@ -588,6 +596,15 @@ Dispatched by the admin `SavedFilterController`.
 | `datagrid.saved_filter.update.after` | After a saved filter is updated | the saved filter |
 | `datagrid.saved_filter.update.before` | Before a saved filter is updated | the id |
 
+### Notifications
+
+Dispatched by `Webkul\Notification\Notifier::notify()` whenever a notification type is raised, whether from the events its `notification_types` entry names or by `notifier()->notify()`. The Admin package listens to `notification.create.after` to broadcast the panel's bell.
+
+| Event | Fired | Listener receives |
+|---|---|---|
+| `notification.create.after` | After a notification is stored, once for each recipient the type names | the notification |
+| `notification.create.before` | Before a type's notifications are stored | the type code, such as `order.placed` |
+
 ### Data Transfer
 
 `create` and `update` come from the admin `ImportController`, `validate` from `AbstractImporter`, and `started`, `linking`, `indexing` and `completed` from `Webkul\DataTransfer\Helpers\Import`. The batch events are dispatched by each importer's own `importBatch()`, `linkBatch()` and `indexBatch()`, so a custom importer fires them only if it dispatches them itself.
@@ -633,6 +650,7 @@ Dispatched by the `bagisto:install` command and the web installer's `CanInstall`
 ## Things to Watch
 
 - **An exception in a listener fails the action.** `checkout.order.save.before` and `checkout.order.save.after` run inside the order's database transaction in `OrderRepository::createOrderIfNotThenRetry()`: an exception rolls the order back, and the repository tries again up to `sales.order_settings.order_creation.max_retry_attempts` times. `Webkul\CartRule\Exceptions\CouponUsageLimitExceededException` and `Webkul\Sales\Exceptions\InsufficientInventoryException` skip the retry and are rethrown at once, because no retry can succeed. Core's email listeners catch their own exceptions and `report()` them. A listener that returns `false` also stops the listeners after it, core's included, so return nothing from a listener method.
+- **Some listeners run while a row is locked.** `OrderRepository::cancel()` fires `sales.order.cancel.before` inside a transaction holding the order's row, so a failure there rolls the whole cancellation back; `sales.order.cancel.after` fires once it has committed. The storefront wishlist and the cart's move to wishlist fire `customer.wishlist.create.*` and `update.*` inside `WishlistRepository::withCustomerLock()`, holding the customer's row. Keep these listeners short and queue anything slow.
 - **Change a core listener by binding a subclass.** A listener mapped by class name is resolved from the container each time its event fires, so binding `Webkul\Shop\Listeners\Order` to your subclass in your provider's `register()` changes the customer's order email that its `afterCreated()` sends. `Event::forget()` is no substitute: it removes every listener of the event, other packages' included.
 - **Queue slow work, after commit.** A job dispatched inside a transaction can be picked up before the transaction commits and find no record. `->afterCommit()` holds it back; with `QUEUE_CONNECTION=sync` the job still runs inside the request, once the transaction has committed.
 - **The dispatch site decides whether an event fires, and with what.** The catalog, customer, marketing and settings events are dispatched by the Admin and Shop controllers, so a record written through a repository elsewhere, by an importer, an API package or your own code, fires none of them; the sales events are the main exception, dispatched by the Sales repositories. Each table says where its events come from. The payload differs between sites too: `customer.update.before` carries the customer id from the admin but nothing from the storefront account page, so accept an optional argument where a table lists more than one shape.

@@ -40,7 +40,7 @@ Both actions find the product for `query` in `resolveProduct()`:
 1. The product whose URL key is `query` or, only when no product has that URL key, the one whose URL key is `Str::slug(query)`. It is kept only if it is available in the current channel.
 2. Otherwise, the first active, individually visible product that a catalog search for `query` returns in the current channel.
 
-When `addToWishlist()` finds no product, it flashes a warning and opens the search results. When it finds one that isn't in the wishlist yet, it creates the item between the `customer.wishlist.create.before` and `customer.wishlist.create.after` events.
+When `addToWishlist()` finds no product, it flashes a warning and opens the search results. When it finds one that isn't in the wishlist yet, it creates the item between the `customer.wishlist.create.before` and `customer.wishlist.create.after` events, inside `WishlistRepository::withCustomerLock()`, a transaction holding the customer's row, so two requests at once add it once and those listeners run while the row is held.
 
 ## How the Bridge Works
 

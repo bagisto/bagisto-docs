@@ -24,7 +24,7 @@ Bagisto's [Laravel Sail](../getting-started/installation.md#laravel-sail) stack 
 
 ## Step 2: Enter the Connection Settings
 
-Bagisto builds its client from `config/elasticsearch.php`, which reads `.env`. Settings saved in the admin are copied over it when the application boots, and any admin setting left empty keeps the `.env` value; see [Search Engines](../advanced/search-engines.md#applying-the-settings-at-boot). On Bagisto 2.4 the connection comes from `.env` and `config/elasticsearch.php` only, and the engine is chosen with the search settings of the catalog configuration.
+Bagisto builds its client from `config/elasticsearch.php`, which reads `.env`. Settings saved in the admin are copied over it the first time a request, command or queued job uses Elasticsearch (on Bagisto 2.5.2 and earlier, when the application boots), and any admin setting left empty keeps the `.env` value; see [Search Engines](../advanced/search-engines.md#applying-the-settings-on-first-use). On Bagisto 2.4 the connection comes from `.env` and `config/elasticsearch.php` only, and the engine is chosen with the search settings of the catalog configuration.
 
 Enter the settings in the admin, in `.env`, or both; an empty admin field keeps the `.env` value.
 
@@ -131,12 +131,13 @@ Other problems:
 
 ## Things to Watch
 
-- **Upgrading a store that keeps its credentials in `.env`.** After the Bagisto 2.5 migrations, a cluster behind credentials, an API key or a Cloud ID can become unreachable. Set the authentication type in the admin, re-enter the host and credentials, and test the connection; see [`UPGRADE.md`](https://github.com/bagisto/bagisto/blob/master/UPGRADE.md#elasticsearch-connection-settings-are-now-recorded-in-the-admin).
+- **Upgrading a store that keeps its credentials in `.env`.** After the Bagisto 2.5 migrations, a cluster behind credentials, an API key or a Cloud ID can become unreachable. Set the authentication type in the admin, re-enter the host and credentials, and test the connection; see [`UPGRADE.md`](https://github.com/bagisto/bagisto/blob/2.5/UPGRADE.md#elasticsearch-connection-settings-are-now-recorded-in-the-admin).
 - **Secure the cluster.** Use `api_key` or `basic` authentication over HTTPS, and set `caBundle` when the cluster's certificate isn't signed by a public authority.
 - **Give each environment its own index prefix.** Without one, staging and production on a shared cluster read and write the same `products_*` indices.
 - **Don't index on the `sync` queue.** With `QUEUE_CONNECTION=sync` every product save waits for Elasticsearch.
 - **Scheduled price changes don't reach the index.** A store that sorts or filters by price on Elasticsearch needs a full search reindex after the daily price and catalog rule reindexes; see [Search Engines](../advanced/search-engines.md#things-to-watch).
-- **Restart long-running processes after changing the settings.** They're applied when the application boots, so run `php artisan queue:restart`, and `php artisan octane:reload` on [Octane](./configure-laravel-octane.md).
+- **Long-running processes pick up changed settings at their next job or request.** The settings are applied once in each request or queued job. On Bagisto 2.5.2 and earlier they're applied when the application boots, so there run `php artisan queue:restart`, and `php artisan octane:reload` on [Octane](./configure-laravel-octane.md), after changing them.
+- **Read the index prefix through Bagisto.** `config('elasticsearch.index_prefix')` holds the `.env` value until a search service has been resolved, so name an index in your own code with `ElasticSearchEngine::formatIndexName($channelCode, $localeCode)`, which applies the saved settings first.
 
 ## Related Pages
 

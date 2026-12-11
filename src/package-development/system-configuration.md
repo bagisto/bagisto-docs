@@ -259,7 +259,7 @@ php artisan optimize:clear
 | `editor` | A TinyMCE rich text editor | The HTML |
 | `boolean` | A switch | `1` or `0` |
 | `select` | A dropdown of `options` | The chosen `value` |
-| `multiselect` | A multiple choice of `options` | The chosen values, joined with commas |
+| `multiselect` | A multiple choice of `options` | The chosen values, joined with commas, or an empty string when none is chosen |
 | `country` | A dropdown of countries | The country code |
 | `state` | A dropdown of the states of the section's country field, or a text input for a country without states | The state code, or the text |
 | `image`, `file` | An upload | The path of the stored file |
@@ -280,7 +280,7 @@ No core setting uses `color` or `file`; check them on your own page before relyi
 
 ### Uploads
 
-`image` and `file` fields store the upload under `configurations/` on the default filesystem disk. Give each one a `validation` with an explicit `mimes:` list and a `max:` size, and don't accept `svg` for an upload that a storefront page renders.
+`image` and `file` fields store the upload under `configurations/` on the default filesystem disk. Give each one a `validation` with an explicit `mimes:` list and a `max:` size, and don't accept `svg` for an upload that a storefront page renders. An SVG that does get through is sanitized, and one the sanitizer can't read is refused with `core::app.errors.invalid-svg`; the save runs in one database transaction, so the refusal rolls back every other value posted with it.
 
 The admin renders both types with `<x-admin::media.upload>`, an upload tile with its own replace, download and delete actions; the product form's `image` and `file` attributes use the same control. The download route, `admin.configuration.download`, answers `404` for a path with no saved row or no file on the disk. `Webkul\Core\Repositories\CoreConfigRepository` deletes the previous file from the disk when a value is replaced, and removes the stored file along with the configuration row when the setting is deleted.
 
@@ -344,12 +344,13 @@ A page of buttons or read-only information needs no save button or channel switc
 - **`validation` holds Laravel rules in one pipe-separated string.** A field without it is validated as `nullable`.
 - **The rules come from `system.php`, not from the form.** `Webkul\Admin\Http\Requests\ConfigurationForm` reads `config('core')` and validates every section the request posts a field of, so a hand-made request can't name its own rules, and a section none of whose fields is submitted is skipped. It also adds `in:0,1` to a `boolean` field and `numeric` to a `number` field.
 - **Bagisto adds four rules** a field can name: `comma_separated_integer`, `decimal`, `phone` and `postcode`, implemented in `Webkul\Core\Rules`.
-- **The browser checks the same string with VeeValidate** before the form posts. Rules only Laravel knows (`nullable`, `sometimes`, `present`, `filled`, `bail`) are left out of the browser's copy, and on a `number` field `min` and `max` become `min_value` and `max_value`.
+- **The browser checks the same string with VeeValidate** before the form posts. Rules only Laravel knows (`nullable`, `sometimes`, `present`, `filled`, `bail`, `gte`, `lte`) are left out of the browser's copy, and on a `number` field `min` and `max` become `min_value` and `max_value`.
 
 ## Things to Watch
 
 - **Every item needs `name` and `info`, and a group needs `sort`.** A missing `info`, or a group without `name` or `sort`, breaks the whole configuration area, not only your page; a page or section without `name` disappears without a warning.
 - **`validation` is a string.** `Webkul\Core\SystemConfig\ItemField` declares it as one, so an array of rules breaks the page.
+- **A multiselect can be saved empty.** From Bagisto 2.5.2, a `multiselect` posts an empty value of its own, so deselecting every option stores an empty string where earlier releases kept the previous selection. Give it `'validation' => 'required'` when it must keep at least one option, as core's RMA file extension setting does, and read an empty string as no selection.
 - **Use keys of your own at every level.** Items are merged into one list and indexed by `key`, so an item that repeats a core key replaces the core item or is replaced by it, depending on provider order. To add a section to a core page, give it a new key under that page, such as `sales.checkout.faq`.
 - **The configuration pages share one permission.** The routes behind `/admin/configuration` belong to core's `configuration` ACL key, so your settings need no ACL entry, and every admin who may open the configuration can change them.
 - **Only page URLs open a form.** `/admin/configuration/faq/settings` shows the page; `/admin/configuration/faq` shows the configuration index, and a page key that doesn't exist answers `404`.

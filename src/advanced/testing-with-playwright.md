@@ -6,8 +6,8 @@ Playwright end-to-end tests drive Chromium through an installed, running store, 
 
 | Project | Specs | Needs |
 |---|---|---|
-| `packages/Webkul/Admin` | Grouped by admin menu: appearance, catalog, CMS, configuration, customers, marketing, sales, settings, plus admin sign-in | An installed, seeded store being served at `APP_URL` |
-| `packages/Webkul/Shop` | Grouped by customer journey: auth, cart, checkout, compare, customer, filter, home, product, promotion, review, RMA, search, wishlist | The same |
+| `packages/Webkul/Admin` | Grouped by admin menu: appearance, catalog, CMS, configuration, customers, marketing, notifications, sales, settings, plus admin sign-in, the admin's own account and the rich-text editor | An installed, seeded store being served at `APP_URL` |
+| `packages/Webkul/Shop` | Grouped by customer journey: auth, buy now, cart, cart merging, checkout, compare, customer, downloadable products, filter, home, locale, product, promotion, review, RMA, search, wishlist | The same |
 | `packages/Webkul/Installer` | `installer.spec.ts`, one test per locale, tagged `@en` and `@ar` | An application that isn't installed yet, and a database for the installer to write to |
 
 ## Where Specs and Helpers Live
@@ -24,10 +24,10 @@ packages/Webkul/<Admin|Shop|Installer>/
     ├── utils/                   # env.ts, paths.ts and the project's own helpers
     └── data/                    # upload fixtures (Admin and Shop)
 
-tests/e2e-pw/helpers/            # env, faker, paths, prices, regex: imported as @shared/*
+tests/e2e-pw/helpers/            # env, faker, media-files, paths, prices, regex, simultaneous-posts: imported as @shared/*
 ```
 
-The shared helpers import no packages, not even `@playwright/test`, because CI runs `npm install` in the package directory only; a helper that needs a dependency belongs in the project's `utils/`. The projects share no page objects or fixtures: Admin and Shop each keep page objects for every screen they drive, including the other side's.
+The shared helpers import no packages, only Node's own `fs` and `path`, not even `@playwright/test`, because CI runs `npm install` in the package directory only; a helper that needs a dependency belongs in the project's `utils/`. The projects share no page objects or fixtures: Admin and Shop each keep page objects for every screen they drive, including the other side's.
 
 ## Running a Project
 
@@ -60,7 +60,7 @@ npm run test:e2e -- --shard=1/10
 npm run test:e2e -- --grep "@en"
 ```
 
-Bagisto 2.4 has none of these scripts, no shared helpers and no Installer project; there, `npx playwright test --config=tests/e2e-pw/playwright.config.ts` runs a project, and its configuration reads `APP_URL` from the application's `.env`.
+Bagisto 2.4 has none of these scripts and no shared helpers, and has an Installer project only from Bagisto 2.4.11; there, `npx playwright test --config=tests/e2e-pw/playwright.config.ts` runs a project, and its configuration reads `APP_URL` from the application's `.env`.
 
 ## Configuration
 

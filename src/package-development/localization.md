@@ -111,7 +111,7 @@ The namespace given to `loadTranslationsFrom()` is the part of a key before `::`
 
 ## Add the Other Locales
 
-Bagisto ships 22 locales: `ar`, `bn`, `ca`, `de`, `en`, `es`, `fa`, `fr`, `he`, `hi_IN`, `id`, `it`, `ja`, `nl`, `pl`, `pt_BR`, `ro`, `ru`, `sin`, `tr`, `uk` and `zh_CN`. For each one, copy `en/app.php` into a folder of that name and translate the values, keeping every key on the same line as in English.
+Bagisto ships 23 locales, listed in `Webkul\Core\Helpers\SupportedLocales`: `ar`, `bn`, `ca`, `de`, `en`, `es`, `fa`, `fr`, `he`, `hi_IN`, `id`, `it`, `ja`, `nl`, `pl`, `pt_BR`, `ro`, `ru`, `sin`, `sw`, `tr`, `uk` and `zh_CN`. Swahili, `sw`, arrived in Bagisto 2.5.1. For each one, copy `en/app.php` into a folder of that name and translate the values, keeping every key on the same line as in English.
 
 A key missing from the current locale falls back to `config('app.fallback_locale')`, which is `en` unless `APP_FALLBACK_LOCALE` changes it. A key missing from every locale is printed as the key.
 
@@ -125,7 +125,7 @@ php artisan bagisto:translations:check --package=Faq
 php artisan bagisto:translations:check --package=Faq --locale=fr --details
 ```
 
-It reports keys missing from a locale, and fails on a missing locale folder or a file that doesn't match English line for line, so a package that ships only `en` fails with 21 missing folders. [Coding Standards](../advanced/coding-standards.md#translations) lists every rule.
+It reports keys missing from a locale, and fails on a missing locale folder or a file that doesn't match English line for line, so a package that ships only `en` fails with 22 missing folders. [Coding Standards](../advanced/coding-standards.md#translations) lists every rule.
 
 ## Test It
 

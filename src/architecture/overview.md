@@ -6,7 +6,7 @@ Bagisto is a Laravel application whose features live in 42 packages under `packa
 
 | | Bagisto 2.5 |
 |---|---|
-| PHP | 8.4 |
+| PHP | 8.4 or 8.5 (8.5 from Bagisto 2.5.1) |
 | Framework | Laravel 13 |
 | Modules and models | `konekt/concord` 1.18 |
 | Data access | `prettus/l5-repository` 4, through `Webkul\Core\Eloquent\Repository` |
@@ -32,7 +32,7 @@ my-bagisto-store/
 │   ├── bagisto-vite.php    # Vite builds looked up by namespace: admin, shop, installer
 │   └── ...                 # Laravel's config files, plus elasticsearch, images, imagecache, purify, responsecache
 ├── database/               # Laravel's own tables; DatabaseSeeder calls the Installer package's seeder
-├── lang/                   # Laravel's translations (auth, pagination, passwords, validation) in 22 locales
+├── lang/                   # Laravel's translations (auth, pagination, passwords, validation) in 23 locales
 ├── packages/Webkul/        # The 42 Bagisto packages
 ├── public/
 │   ├── index.php
@@ -40,7 +40,7 @@ my-bagisto-store/
 ├── resources/
 │   ├── themes/             # Views of storefront themes you publish or create
 │   └── ...                 # Laravel skeleton css and js, built only by the root vite.config.js
-├── routes/                 # web.php is empty; console.php holds Laravel's inspire command
+├── routes/                 # Only web.php, which is empty
 ├── storage/                # Logs, caches, uploads in app/public, and the installed marker
 ├── tests/                  # Pest.php, shared datasets and cross-package unit tests
 ├── composer.json           # Maps each Webkul\<Name>\ namespace to packages/Webkul/<Name>/src
@@ -65,7 +65,7 @@ Routes, migrations, views and translations all come from the packages, which is 
 | Admin listings | `src/DataGrids/` |
 | Config merged into the application | `src/Config/` |
 | Blade views | `src/Resources/views/`, loaded under a namespace such as `shop::` or `admin::` |
-| Translations | `src/Resources/lang/<locale>/app.php`, in all 22 locales |
+| Translations | `src/Resources/lang/<locale>/app.php`, in all 23 locales |
 | Front-end sources | `src/Resources/assets/`, in `Admin`, `Shop` and `Installer` |
 | Pest tests | `tests/` at the package root, registered as a suite in `phpunit.xml` |
 | Playwright end-to-end tests | `tests/e2e-pw/` in `Admin`, `Shop` and `Installer` |
@@ -94,6 +94,8 @@ A package is loaded because three files name it:
 | Add markup to a core page without overriding its view | [View Render Events](../advanced/view-render-events.md) |
 | Replace or extend a core model | [Extending a Core Model](../package-development/models.md#extending-a-core-model) |
 | Change what a core controller, repository, DataGrid or listener does | Bind a subclass in the container: [Controllers](../package-development/controllers.md#things-to-watch), [Repositories](../package-development/repositories.md#things-to-watch), [DataGrid](../package-development/datagrid.md#extending-a-datagrid-you-do-not-own), [Event Listeners](../advanced/event-listeners.md#things-to-watch) |
+| Add a search engine, such as Algolia | Register it under the `search_engines` config key, from Bagisto 2.5.3: [Search Engines](../advanced/search-engines.md) |
+| Raise admin notifications of your own | Register a type under the `notification_types` config key, from Bagisto 2.5.2: [Admin Notifications Are Typed And Read Per Admin](https://github.com/bagisto/bagisto/blob/2.5/UPGRADE.md#admin-notifications-are-typed-and-read-per-admin) in `UPGRADE.md` |
 | Change the class behind a core payment method, carrier, product type or importer | Point its `class` or `importer` key at your subclass from `boot()`: [Understanding Carrier Configuration](../shipping-method-development/understanding-carrier-configuration.md#how-bagisto-uses-the-configuration), [Understanding Payment Configuration](../payment-method-development/understanding-payment-configuration.md#things-to-watch), [Understanding Product Type Configuration](../product-type-development/understanding-product-type-configuration.md#overriding-a-core-type), [Understanding Data Transfer](../advanced/understanding-data-transfer.md#step-2-register-the-importer) |
 | Talk to the store from outside | [REST and GraphQL APIs](../api/introduction.md), [WebMCP](../ai/webmcp.md) |
 

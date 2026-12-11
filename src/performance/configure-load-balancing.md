@@ -10,7 +10,7 @@ Use it when one web server is no longer enough, or when the store must keep runn
 |---|---|---|
 | Database | `DB_HOST` in `.env` | One database server or managed database that every web server connects to |
 | Sessions | `SESSION_DRIVER=database` | `database` or `redis`, never `file` |
-| Application and repository cache | `CACHE_STORE=database` | `database` or `redis`, never `file` |
+| Application and repository cache, and locks | `CACHE_STORE=database` | `database` or `redis`, never `file` |
 | Full page cache | `RESPONSE_CACHE_DRIVER=file` | A shared Redis store of its own |
 | Maintenance mode | `APP_MAINTENANCE_DRIVER=file` | `cache`, with `APP_MAINTENANCE_STORE` set to a shared store |
 | Queue | `QUEUE_CONNECTION=sync` | `database` or `redis`, with workers |
@@ -23,7 +23,9 @@ Use it when one web server is no longer enough, or when the store must keep runn
 
 Point every server at the same database, and keep sessions and the application cache in the shared database or Redis. Any server can then handle any request, so sticky sessions on the load balancer are optional. Prefer `SESSION_DRIVER=database`: a password reset signs the user out of their other sessions only on that driver (`Webkul\Core\Helpers\SessionPurger`).
 
-The application cache holds the repository cache's reads and generation tokens, the catalog API responses and their version, the search engine's last connection verdict, the `queue:restart` signal, the sign-in and rate limit counters, and the identifiers of signed-out sessions (`Webkul\Core\Helpers\RevokedSessions`). With a `file` store, a configuration saved on one server bumps the repository cache token on that server only, and the others keep serving the old values until their cached reads expire.
+The application cache holds the repository cache's reads and generation tokens, the catalog API responses and their version, the search engine's last connection verdict, the `queue:restart` signal, the sign-in and rate limit counters, the identifiers of signed-out sessions (`Webkul\Core\Helpers\RevokedSessions`), and the queue worker's and scheduler's heartbeats that the admin's System Health checks read (`Webkul\Admin\SystemHealth\Heartbeat`). With a `file` store, a configuration saved on one server bumps the repository cache token on that server only, and the others keep serving the old values until their cached reads expire.
+
+The same store holds Bagisto's locks. From Bagisto 2.5.3, placing an order locks its cart, and the storefront's cart and checkout routes and the admin's create order routes use Laravel's session blocking, both through the default cache store, so two requests for one cart take turns whichever servers answer them. That needs a store whose atomic locks every server shares: `database`, `redis`, `memcached` or `dynamodb`. A `file` store locks within one server only. See [Cache Strategy](../advanced/cache-strategy.md#application-cache).
 
 The full page cache defaults to a `file` store too, and its listeners run on the server that handled the change. Give it a shared store of its own; see [Configure Full Page Cache](./configure-fpc.md#choose-where-pages-are-stored).
 
@@ -46,7 +48,7 @@ The admin stays reachable in maintenance mode: `Webkul\Core\Http\Middleware\Prev
 
 Workers pull jobs from the shared queue, so they can run on any server, or on servers of their own. Run them with `--queue=default,broadcastable`, as described in [Queues, Jobs and Scheduling](../advanced/queue-jobs-scheduling.md#running-workers-in-production).
 
-Run the scheduler's cron entry on one server only. Bagisto registers its tasks without `onOneServer()`, so a cron entry on every server runs `invoice:cron`, `campaign:process` and the other tasks once per server.
+Run the scheduler's cron entry on one server only. Bagisto registers its tasks without `onOneServer()`, so a cron entry on every server runs `invoice:cron`, `campaign:process` and the other tasks once per server. The production Docker images run the scheduler in every container, so set `SCHEDULER_AUTOSTART=false` on all of them but one.
 
 <a id="files"></a>
 

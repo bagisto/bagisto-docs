@@ -4,17 +4,17 @@ Pest tests check Bagisto's PHP behaviour from inside the application: a class on
 
 ## Test Suites
 
-Tests are Pest closures (`it(...)`), not classes. `tests/Pest.php` binds each package's `tests` directory to that package's test case, for example `uses(AdminTestCase::class)->in('../packages/Webkul/Admin/tests')`, so `$this` inside a test is that test case. It also raises the memory limit to 1024M. Every package test case extends `Tests\TestCase`, which applies `DatabaseTransactions` and `ConfiguresSettings`.
+Tests are Pest closures (`it(...)`), not classes. `tests/Pest.php` binds each package's `tests` directory to that package's test case, for example `uses(AdminTestCase::class)->in('../packages/Webkul/Admin/tests')`, so `$this` inside a test is that test case. It also raises the memory limit to 1024M, and fakes the default and `private` disks before every test under `packages/Webkul`, so a test that uploads or deletes a file leaves the store's own files alone. Every package test case extends `Tests\TestCase`, which applies `DatabaseTransactions`, `ConfiguresSettings` and `CreatesUploads`.
 
 Pest runs on PHPUnit, so the suites are the `<testsuite>` entries in `phpunit.xml`, one per test directory:
 
 | Suite | Directory | Packages |
 |---|---|---|
-| `<Package> Feature Test` | `packages/Webkul/<Package>/tests/Feature` | Admin, EUWithdrawal, FPC, Installer, Omnibus, PayGlocal, PayU, Razorpay, Shop, Stripe |
-| `<Package> Unit Test` | `packages/Webkul/<Package>/tests/Unit` | Category, Core, Customer, DataGrid, FPC, PayGlocal, PayU, Product, Razorpay, Rule, Sales, Shipping, Stripe, Tax |
+| `<Package> Feature Test` | `packages/Webkul/<Package>/tests/Feature` | Admin, Checkout, EUWithdrawal, FPC, Installer, Omnibus, PayGlocal, Paypal, PayU, PhonePe, Razorpay, Shop, Stripe |
+| `<Package> Unit Test` | `packages/Webkul/<Package>/tests/Unit` | Category, Core, Customer, DataGrid, FPC, Marketing, PayGlocal, PayU, Product, Razorpay, Rule, Sales, Shipping, Stripe, Tax, Theme |
 | `Unit Test` | `tests/Unit` | The cross-package checks |
 
-A package with no `tests/` directory, such as Checkout, PhonePe or RMA, has no suite. A `<testsuite>` whose directory doesn't exist makes PHPUnit error, so create the directory and its first test before you add the entry.
+A package with no `tests/` directory, such as CartRule, CMS or RMA, has no suite. A `<testsuite>` whose directory doesn't exist makes PHPUnit error, so create the directory and its first test before you add the entry.
 
 ## The Test Database
 
@@ -49,13 +49,15 @@ Queued jobs run inline, and mail, cache, session and the full page cache stay in
 vendor/bin/pest --parallel
 ```
 
-Each process gets its own database, named after `DB_DATABASE` with `_test_1`, `_test_2` and so on. When a process creates its database, Laravel migrates it and `App\Providers\AppServiceProvider` seeds it with `db:seed`, which runs the installer's seeders. An existing test database is only brought up to date with `migrate`, so a changed seeder, or an edit to a migration that has already run, never reaches it, and the failures look like broken code. Rebuild the test databases when that happens:
+Each process gets its own database, named after `DB_DATABASE` with `_test_1`, `_test_2` and so on. When a process creates its database, Laravel migrates it and `App\Providers\AppServiceProvider` seeds it with `db:seed`, which runs the installer's seeders. An existing test database is only brought up to date with `migrate`, so a changed seeder, or an edit to a migration that has already run, never reaches it, and the failures look like broken code. Rebuild the test databases when that happens, through `artisan`:
 
 ```bash
-vendor/bin/pest --parallel --recreate-databases
+php artisan test --parallel --recreate-databases
 ```
 
-CI runs the suite in a single process. When a test fails only under `--parallel`, run it without the flag before debugging it.
+`vendor/bin/pest --parallel --recreate-databases` accepts the flag and does nothing: Pest writes it to `$_ENV`, while Laravel's `ParallelTesting::option()` reads `$_SERVER`, so the old databases are kept.
+
+CI runs the suite with `--parallel`. A test that passes in one process and fails in parallel is asserting on something a shared database can't promise, such as a global count or a row's position in an unordered list, so fix the assertion rather than the run.
 
 ## Running Tests
 
@@ -92,7 +94,7 @@ The benches build fixtures the way the application does, so a test never assembl
 | `assertPrice($expected, $actual)`, `expect($value)->toBePrice($expected)` | `CoreAssertions`, `tests/Pest.php` | Money compared at the current currency's precision |
 | `createCartWithItems($paymentMethod)` | `ProvidePaymentHelpers` | A cart ready for a payment gateway |
 
-The traits live in the `tests/Concerns` directories of their packages: Product, Sales, Admin, Shop, Core, Payment, and FPC and Omnibus for their own suites. Bagisto 2.4 has only `AdminTestBench`, `ShopTestBench`, `CoreAssertions`, `FPCTestBench` and `ProvidePaymentHelpers`, and no `tests/Datasets`.
+The traits live in the `tests/Concerns` directories of their packages: Product, Sales, Admin, Shop, Core, Payment, and FPC, Omnibus and Stripe for their own suites. Bagisto 2.4 has only `AdminTestBench`, `ShopTestBench`, `CoreAssertions`, `FPCTestBench` and `ProvidePaymentHelpers`, and no `tests/Datasets`.
 
 ::: details The Benches Each Core Test Case Mixes In
 | Test case | Adds |
@@ -101,12 +103,13 @@ The traits live in the `tests/Concerns` directories of their packages: Product, 
 | `Webkul\Shop\Tests\ShopTestCase` | `CoreAssertions` and `ShopTestBench`, which brings the product and order benches and the cart, checkout, pricing, customer and assertion helpers |
 | `Webkul\Omnibus\Tests\OmnibusTestCase` | Extends `ShopTestCase` and adds `OmnibusEnablement` |
 | `EUWithdrawalTestCase` | `CoreAssertions`, `ShopTestBench` |
-| `FPCTestCase` | `CoreAssertions`, `FPCTestBench` |
-| `ProductTestCase`, `CategoryTestCase`, `RuleTestCase`, `ShippingTestCase` | `CoreAssertions`, `ProductTestBench` |
+| `FPCTestCase` | `CoreAssertions`, `FPCTestBench`, `ProductTestBench` |
+| `ProductTestCase`, `CategoryTestCase`, `CheckoutTestCase`, `RuleTestCase`, `ShippingTestCase` | `CoreAssertions`, `ProductTestBench` |
 | `Webkul\Sales\Tests\SalesTestCase` | `CoreAssertions`, `OrderTestBench`, `ProductTestBench` |
-| `CoreTestCase`, `DataGridTestCase`, `TaxTestCase` | `CoreAssertions` |
-| `StripeTestCase`, `RazorpayTestCase`, `PayUTestCase`, `PayGlocalTestCase` | `ProvidePaymentHelpers` |
-| `CustomerTestCase`, `InstallerTestCase`, `PaymentTestCase` | Nothing |
+| `CoreTestCase`, `DataGridTestCase`, `MarketingTestCase`, `TaxTestCase` | `CoreAssertions` |
+| `StripeTestCase` | `FakesStripeApi`, `ProvidePaymentHelpers` |
+| `PaypalTestCase`, `PhonePeTestCase`, `RazorpayTestCase`, `PayUTestCase`, `PayGlocalTestCase` | `ProvidePaymentHelpers` |
+| `CustomerTestCase`, `InstallerTestCase`, `PaymentTestCase`, `ThemeTestCase` | Nothing |
 
 `AdminTestCase` also overrides `call()` so the theme registry is resolved for each request, and an admin test that renders a storefront page or mail doesn't leave the storefront's themes for the next admin request.
 :::
@@ -247,6 +250,7 @@ vendor/bin/pest --testsuite="YourPackage Feature Test"
 
 - **The registrations live in the application.** A package installed through Composer carries its tests, but the application that runs them registers them in the same three files.
 - **Helper functions in test files are global.** Pest loads every test file in one process, so two files declaring a function with the same name is a fatal error. Search `packages/*/*/tests` before you name one.
+- **A command that prompts hangs a parallel run.** Pass `'--no-interaction' => true` to any `Artisan::call()` whose command can ask a question, as `packages/Webkul/Omnibus/tests/Feature/ConsoleCommandsTest.php` does.
 - **Pass booleans as `true` and `false`** in `assertDatabaseHas()`. Comparing a boolean column with `1` fails on PostgreSQL.
 - **Use `assertOk()`, `assertUnauthorized()` and the other named assertions** rather than `assertStatus()`. An admin without a permission is answered with `401`.
 - **A store with Elasticsearch enabled keeps test products.** The product benches dispatch `catalog.product.update.after`, and with the `sync` queue the product is indexed during the test. Rolling back the transaction doesn't remove it from an external search index, so run the tests on a store whose search engine is the database, or against a separate cluster.

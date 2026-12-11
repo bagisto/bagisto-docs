@@ -10,7 +10,7 @@ Bagisto sends mail, keeps product indices current, runs imports and records sear
 QUEUE_CONNECTION=redis
 ```
 
-`database` works as well; the `jobs`, `job_batches` and `failed_jobs` tables come from the root migrations. Both connections hand a job to another worker after `retry_after` seconds (90, from `DB_QUEUE_RETRY_AFTER` or `REDIS_QUEUE_RETRY_AFTER`), so keep a worker's `--timeout` below it; the import jobs size their own timeout to fit. Data Transfer's **Process in Queue** option refuses to start an import while the default connection is `sync`.
+`database` works as well; the `jobs`, `job_batches` and `failed_jobs` tables come from the root migrations. Both connections hand a job to another worker after `retry_after` seconds (90, from `DB_QUEUE_RETRY_AFTER` or `REDIS_QUEUE_RETRY_AFTER`), so keep a worker's `--timeout` (60 seconds unless you pass another) below it. No Bagisto job sets a timeout of its own, so the worker's is the one that applies. Data Transfer's **Process in Queue** option refuses to start an import while the default connection is `sync`.
 
 ## Jobs Core Dispatches
 
@@ -24,6 +24,8 @@ QUEUE_CONNECTION=redis
 | `Webkul\Product\Jobs\Search\DeleteProducts` | Removes the products from the search index |
 
 `Webkul\Product\Listeners\Product` refreshes the flat table inline, then dispatches `IndexProducts` after a product is created. After an update it chains the inventory, price and search jobs with `Bus::chain()`, so they run in that order. Before a delete it dispatches `DeleteProducts`, and `IndexProducts` for related products that survive. See [Search Engines](./search-engines.md#indexing).
+
+The inventory and price jobs, like the catalog rule jobs below, run their writes through `Webkul\DataTransfer\Jobs\Concerns\RetriesOnDeadlock`, which retries a write the database aborts as a lock conflict up to five times, on MySQL, MariaDB and PostgreSQL alike.
 
 On Bagisto 2.4 the search jobs are `Webkul\Product\Jobs\ElasticSearch\UpdateCreateIndex` and `DeleteIndex`, and each checks the search engine setting itself.
 
@@ -50,7 +52,7 @@ The import pipeline is built from job batches and chains in `Webkul\DataTransfer
 | `IndexBatch` | Indexes one batch |
 | `Linking`, `Indexing`, `Completed` | Chain markers that move the import from one state to the next and finish it |
 
-`ImportBatch`, `LinkBatch` and `IndexBatch` bound their timeout by the connection's `retry_after`, so a second worker can't pick up a batch that's still running, and retry on database deadlocks. See [Understanding Data Transfer](./understanding-data-transfer.md).
+`ImportBatch`, `LinkBatch` and `IndexBatch` retry on database lock conflicts through the same concern. They set no timeout of their own, so run the worker with a `--timeout` below the connection's `retry_after`, or a second worker picks up a batch that's still running. See [Understanding Data Transfer](./understanding-data-transfer.md).
 
 ### Mail
 
@@ -62,7 +64,8 @@ The base `Mailable` classes in `Webkul\Admin\Mail`, `Webkul\Shop\Mail` and `Webk
 |---|---|
 | `Webkul\Marketing\Jobs\UpdateCreateSearchTerm` | Records a storefront search term with its result count, per channel and locale. The storefront product API dispatches it when the request has a search term and no filters besides `mode`, `sort` and `limit` |
 | `Webkul\Sitemap\Jobs\ProcessSitemap` | Generates the XML files of a sitemap when the admin creates or updates it; does nothing when sitemaps are disabled in configuration or the sitemap has no channels |
-| `Webkul\Notification\Events\CreateOrderNotification`, `UpdateOrderNotification` | Broadcast events for the admin's notification bell, sent on the private channel `admin.notifications` as `create-notification` and `update-notification`. Their `broadcastQueue()` returns `broadcastable`, so Laravel queues them on that queue of the default connection; see [Real-Time Admin Notifications](#real-time-admin-notifications) |
+| `Webkul\Core\Jobs\SyncStorage` | Copies existing media onto the remote disk in use, dispatched by the **Sync** action of the File Management settings; see [File Storage](./file-storage.md#copying-existing-files) |
+| `Webkul\Admin\Events\NotificationCreated` | Broadcast event for the admin's notification bell, sent on the private channel `admin.notifications` as `notification-created` with an empty payload, after which the bell fetches its feed. Its `broadcastQueue()` returns `broadcastable`, so Laravel queues it on that queue of the default connection; see [Real-Time Admin Notifications](#real-time-admin-notifications) |
 
 ## Running Workers in Production
 
@@ -90,21 +93,24 @@ stopwaitsecs=3600
 ```
 
 - **Restart workers after every deployment** with `php artisan queue:restart`. A worker keeps the code it booted with; it finishes its current job, exits, and Supervisor starts it again.
-- **Restart workers after changing configuration too.** Before each job the worker clears the facade instances it resolved, so `core()` and `system_config()` start again for every job. Two things persist until the worker restarts: the configuration applied at boot, including the **File Management** disk and the **Search Engines** connection, and the repository cache's generation tokens, so the six cached repositories can keep returning old values (see [Cache Strategy](./cache-strategy.md#invalidation)). `--max-time` bounds how long a worker lives.
-- **The production Docker images run no worker.** Their `supervisord.conf` starts the web server, PHP and the database only, so add a program like the one above or run a worker container beside them.
+- **Restart workers after changing the disk.** Before each job the worker clears the facade instances and the container's scoped instances it resolved, so `core()` and `system_config()` start again for every job. From Bagisto 2.5.3 it also reads the repository cache's generation tokens again (see [Cache Strategy](./cache-strategy.md#invalidation)) and applies the **Search Engines** connection settings again the first time a job uses Elasticsearch. The **File Management** disk is applied the first time the worker uses storage and kept until it restarts. On Bagisto 2.5.2 and earlier the tokens and the Search Engines connection persist until a restart too. `--max-time` bounds how long a worker lives.
+- **The production Docker images run a worker.** Supervisor runs `queue:work --queue=default,broadcastable --tries=3 --timeout=60 --sleep=3 --max-time=3600` from `docker/production/shared/workers/supervisord.conf`, and the entrypoint sets `QUEUE_CONNECTION=database` unless the container is given another; `sync` makes the worker idle. Images before Bagisto 2.5.1 ran no worker.
+- **The admin reports a stopped worker.** From Bagisto 2.5.2 a worker records a heartbeat in the application cache as it polls and runs jobs, and the System Health check `Webkul\Admin\SystemHealth\Checks\QueueWorkerCheck` raises a notification when none is heard for ten minutes while the default connection needs a worker (anything but `sync`, `null`, `deferred` or `background`).
 - **Failed jobs** are stored in `failed_jobs`; list them with `php artisan queue:failed` and retry with `php artisan queue:retry`.
 
 ### Real-Time Admin Notifications
 
-The admin's notification bell refreshes on page load unless the store runs a broadcaster. `.env.example` ships `BROADCAST_CONNECTION=null`; set it to `reverb` or `pusher` and fill in that connection's keys (`REVERB_*` or `PUSHER_*`). `Webkul\Admin\Helpers\Broadcasting` then hands the panel its settings, the admin layout loads `js/echo.js`, and the bell listens on the private channel `admin.notifications`, authorized for the `admin` guard in `packages/Webkul/Admin/src/Routes/channels.php`. The worker above already listens on `broadcastable`. With Reverb, also keep its server running beside the workers, configured in `config/reverb.php`:
+The admin's notification bell refreshes on page load unless the store runs a broadcaster. `.env.example` ships `BROADCAST_CONNECTION=null`; set it to `reverb` or `pusher` and fill in that connection's keys (`REVERB_*` or `PUSHER_*`). `Webkul\Admin\Helpers\Broadcasting` then hands the panel its settings, the admin layout loads `js/echo.js`, and the bell listens for `.notification-created` on the private channel `admin.notifications`, authorized for the `admin` guard in `packages/Webkul/Admin/src/Routes/channels.php`. The worker above already listens on `broadcastable`. With Reverb, also keep its server running beside the workers, configured in `config/reverb.php`:
 
 ```bash
 php artisan reverb:start
 ```
 
+From Bagisto 2.5.2 the production Docker images run Reverb on `127.0.0.1:8080` behind their web server when `BROADCAST_CONNECTION` is `reverb`, their default; `docker/production/README.md` lists the settings.
+
 ### Refreshing Repository Cache Tokens Between Jobs
 
-A worker can pick up the current repository cache tokens before every job, without a restart, through a listener on Laravel's `JobProcessing` event:
+From Bagisto 2.5.3 core does this itself: `Webkul\Core\Listeners\FlushCacheGeneration` calls `CacheGeneration::flush()` on Laravel's `JobProcessing` event, so a worker reads the current repository cache tokens before every job. On Bagisto 2.5.2 and earlier, add the same listener to your package:
 
 **File:** `packages/Webkul/SupplierFeed/src/Listeners/FlushRepositoryCacheTokens.php`
 
@@ -138,7 +144,7 @@ Packages register their commands with `callAfterResolving(Schedule::class, …)`
 * * * * * cd /path-to-your-project && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-In a container without cron, run `php artisan schedule:work` as a long-running process instead. Bagisto's tasks don't use `onOneServer()`, so a scheduler on every server runs every task once per server.
+In a container without cron, run `php artisan schedule:work` as a long-running process instead. Bagisto's tasks don't use `onOneServer()`, so a scheduler on every server runs every task once per server. From Bagisto 2.5.1 the production Docker images run `schedule:run` every minute from cron under Supervisor; set `SCHEDULER_AUTOSTART=false` on every container but one that shares the database, and on all of them when something else already runs the scheduler.
 
 These are the tasks core registers; `php artisan schedule:list` shows them on your store:
 
@@ -147,13 +153,14 @@ These are the tasks core registers; `php artisan schedule:list` shows them on yo
 | `invoice:cron` | Daily at 03:00 | `Webkul\Core\Providers\CoreServiceProvider` | Sends overdue invoice reminders |
 | `exchange-rate:update` | Daily, weekly on Monday or monthly on the 1st, at the configured time (00:00 when empty) | `CoreServiceProvider` | Only when `general.exchange_rates.schedule.enabled` is on (**Scheduled Import**) |
 | `indexer:index --type=price` | Daily at 00:01 | `Webkul\Product\Providers\ProductServiceProvider` | Rebuilds prices so date-bound special prices take effect |
+| `search-images:prune` | Daily at 00:05 | `ProductServiceProvider` | Deletes the image search uploads of every day before today, and the `product-search/` folder earlier releases used; fails and logs a folder it can't delete |
 | `product:price-rule:index` | Daily at 00:01 | `Webkul\CatalogRule\Providers\CatalogRuleServiceProvider` | Reindexes catalog rule prices |
 | `campaign:process` | Daily at 00:00 | `Webkul\Marketing\Providers\MarketingServiceProvider` | Sends marketing campaign emails |
 | `omnibus:snapshot-prices` | Every fifteen minutes | `Webkul\Omnibus\Providers\OmnibusServiceProvider` | Always scheduled; records snapshots only for channels with `catalog.products.omnibus.is_enabled` on |
 | `omnibus:purge-old-snapshots` | Daily at 00:00 | `OmnibusServiceProvider` | Drops snapshots past the retention window |
-| `inspire` | Hourly | `routes/console.php` | Laravel's sample command |
+| `admin:system-health:scheduler-heartbeat` | Every minute | `Webkul\Admin\Providers\AdminServiceProvider` | A callback that records the scheduler's heartbeat in the application cache for the System Health check |
 
-The exchange rate settings are read when the scheduler builds its task list, so a change applies from the next `schedule:run`. The other Bagisto tasks have no setting: their schedules are fixed in the providers listed above.
+The exchange rate settings are read when the scheduler builds its task list, so a change applies from the next `schedule:run`. The other Bagisto tasks have no setting: their schedules are fixed in the providers listed above. `search-images:prune` arrived in Bagisto 2.5.1, and the scheduler heartbeat in 2.5.2; from 2.5.2, `Webkul\Admin\SystemHealth\Checks\SchedulerCheck` raises an admin notification when no heartbeat is heard for five minutes. Bagisto 2.5.0 also lists Laravel's sample `inspire` command, from a `routes/console.php` that later releases removed.
 
 ## Adding Jobs and Scheduled Commands in a Package
 

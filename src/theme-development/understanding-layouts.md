@@ -37,7 +37,7 @@ The customer sign-in, sign-up, forgot-password and reset-password pages turn all
 - `lang` and `dir` from the current locale, and the `base-url` and `currency` meta tags the storefront's JavaScript reads.
 - The channel's favicon, or the theme's `images/favicon.ico`.
 - `@bagistoVite(['src/Resources/assets/css/app.css', 'src/Resources/assets/js/app.js'])`, which loads the **active theme's** build; see [Vite-Powered Theme Assets](./vite-powered-theme-assets.md).
-- The Poppins and DM Serif Display fonts, from Google Fonts.
+- The Poppins and DM Serif Display fonts, from Google Fonts. From Bagisto 2.5.3 the stylesheet loads with `media="print"` and is swapped in on load, with a `<noscript>` copy, so the fonts don't hold up the first paint.
 - The `meta`, `styles` and `scripts` stacks, and the custom CSS and JavaScript stored under `general.content.custom_scripts` in the store configuration.
 - `<div id="app">` holding `<x-shop::flash-group>`, `<x-shop::modal.confirm>`, the header, the cookie consent banner when GDPR cookie consent is enabled, the page content in `<main id="main">`, the services strip and the footer.
 - The hidden [WebMCP](../ai/webmcp.md) tool declarations, `<x-shop::layouts.webmcp>`.
@@ -46,7 +46,7 @@ The customer sign-in, sign-up, forgot-password and reset-password pages turn all
 
 ### Customer Account Pages
 
-`<x-shop::layouts.account>` wraps the customer account pages. It renders the storefront layout with `has-feature` turned off, adds the account breadcrumb, and lays the account navigation and the page content out side by side (`packages/Webkul/Shop/src/Resources/views/components/layouts/account/index.blade.php`).
+`<x-shop::layouts.account>` wraps the customer account pages. It renders the storefront layout with `has-feature` turned off, adds the account breadcrumb, and lays the page's content out in a row, where each account page places `<x-shop::layouts.account.navigation />` beside its own content (`packages/Webkul/Shop/src/Resources/views/components/layouts/account/index.blade.php`).
 
 ## Admin Layout
 
@@ -89,14 +89,14 @@ The admin layout takes no props. It provides:
 A theme restyles the chrome of every page by overriding the layout component rather than creating a new layout, because every Shop view already calls `<x-shop::layouts>`. Copy the component into the theme package:
 
 ```bash
-mkdir -p packages/Webkul/CustomTheme/src/Resources/views/layouts
+mkdir -p packages/Webkul/CustomTheme/src/Resources/views/components/layouts
 
-cp packages/Webkul/Shop/src/Resources/views/components/layouts/index.blade.php packages/Webkul/CustomTheme/src/Resources/views/layouts/index.blade.php
+cp packages/Webkul/Shop/src/Resources/views/components/layouts/index.blade.php packages/Webkul/CustomTheme/src/Resources/views/components/layouts/index.blade.php
 ```
 
-Then republish the package views, or [symlink them](./creating-custom-theme-package.md#symlinking-the-views). Component overrides are only read from `views_path` (see [Creating a Store Theme](./creating-store-theme.md#blade-components)), so this file must reach `resources/themes/custom-theme/views/layouts/index.blade.php` even if you [skipped the publish step](./creating-custom-theme-package.md#skipping-the-publish-step) for views. A theme without a package puts the copy at that path directly.
+The copy keeps the `components` directory, because `<x-shop::layouts>` is the view `shop::components.layouts.index` (see [Creating a Store Theme](./creating-store-theme.md#blade-components)). Then republish the package views, or [symlink them](./creating-custom-theme-package.md#symlinking-the-views), so the file reaches `resources/themes/custom-theme/views/components/layouts/index.blade.php`. If you [skipped the publish step](./creating-custom-theme-package.md#skipping-the-publish-step), the file is read from the package where it is. A theme without a package puts the copy at that path directly.
 
-To restyle only the header or the footer, copy `components/layouts/header/index.blade.php` to `layouts/header/index.blade.php`, or `components/layouts/footer/index.blade.php` to `layouts/footer/index.blade.php`, in the same package directory instead.
+To restyle only the header or the footer, copy `components/layouts/header/index.blade.php` or `components/layouts/footer/index.blade.php` to the same path in the package's views directory instead.
 
 Edit the copy, and keep what the rest of the storefront relies on:
 
@@ -187,9 +187,24 @@ Then create the layout. Nothing else on the page loads the theme's build and fon
         />
 
         <link
-            rel="stylesheet"
+            rel="preload"
+            as="style"
             href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=DM+Serif+Display&display=swap"
         />
+
+        <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=DM+Serif+Display&display=swap"
+            media="print"
+            onload="this.media='all'"
+        />
+
+        <noscript>
+            <link
+                rel="stylesheet"
+                href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=DM+Serif+Display&display=swap"
+            />
+        </noscript>
 
         @stack('styles')
     </head>
@@ -244,6 +259,7 @@ Use it from a view rendered by a route that runs the `web` and `shop` middleware
 
 - **The script order matters.** Components register themselves with `app.component()` from the `scripts` stack, so `@stack('scripts')` must come before the call to `app.mount()`.
 - **A standalone layout skips the storefront's extension points.** Packages that inject markup through the storefront layout's render events, and the configured custom CSS and JavaScript, don't reach a page that uses your own layout.
+- **Overlays share one stacking scale.** The storefront header is at `z-10`, its cookie banner at `z-50` and its skip link at `z-120`; the admin header is at `z-50`. Drawers, modals, the confirmation dialog and flash messages sit above them on the scale listed in [Overlays and Disclosure](./blade-components.md#overlays-and-disclosure), so place an overlay of your own on that scale. Before Bagisto 2.5.1 the values were larger and uneven, such as `z-[10001]` for the admin header, so an overlay given such a number to clear the old header now covers dialogs and flash messages too.
 
 ## Next Step
 

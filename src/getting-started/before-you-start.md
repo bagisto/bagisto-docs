@@ -41,9 +41,9 @@ You need these only when you change how the admin or the storefront looks:
 
 | Software | Version | Notes |
 |---|---|---|
-| PHP | 8.4 | `composer.json` requires `^8.4`, and CI runs on 8.4. Bagisto 2.4 runs on PHP 8.3 or 8.4. |
+| PHP | 8.4 or 8.5 | `composer.json` requires `^8.4`, and CI runs on 8.4 and 8.5. PHP 8.5 is supported from Bagisto 2.5.1. Bagisto 2.4 runs on PHP 8.3 or 8.4. |
 | Composer | 2 | |
-| Database | MySQL 8.0, MariaDB 10.11 or PostgreSQL 16 | CI tests all three. Bagisto 2.4 doesn't support PostgreSQL. |
+| Database | MySQL 8.0, MariaDB 10.11 or PostgreSQL 16 | CI tests all three, across MySQL 8.0 to 9.7, MariaDB 10.11 to 12.3 and PostgreSQL 10 to 18. Bagisto 2.4 doesn't support PostgreSQL. |
 | Web server | Nginx, Apache or OpenLiteSpeed | Not needed on your own machine, where `php artisan serve` is enough. |
 | Node.js | 22 | Only to rebuild the admin, storefront or installer assets, to run the Playwright end-to-end tests, or to use `php artisan dev`. CI uses Node.js 22.13.1. |
 

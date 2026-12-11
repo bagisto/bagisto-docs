@@ -40,7 +40,7 @@ Signatures are as declared in `Core.php` and its `Webkul\Core\Concerns\CurrencyF
 | `setDefaultChannel(Channel $channel): void` | Makes `$channel` the default channel |
 | `getDefaultChannelCode(): ?string` | The default channel's code |
 | `getDefaultLocaleCodeFromDefaultChannel(): string` | The default locale code of the default channel |
-| `getRequestedChannel()` | The channel named by the `channel` query parameter, `null` when no channel has that code, or the current channel when the parameter is absent |
+| `getRequestedChannel()` | The channel named by the `channel` query parameter, or the current channel when the parameter is absent or no channel has that code |
 | `getRequestedChannelCode($fallback = true)` | The `channel` request input; with `$fallback`, the current and then the default channel code when it is empty |
 | `getChannelName($channel): string` | The channel's name, falling back to its translation in the app locale and then the fallback locale |
 
@@ -76,7 +76,7 @@ Signatures are as declared in `Core.php` and its `Webkul\Core\Concerns\CurrencyF
 | `formatCurrency(?float $price, Currency $currency): string` | `$price` formatted for the app locale: with the currency's position, decimals and separators when its `currency_position` is set, otherwise in the locale's own format with the currency's symbol |
 | `useDefaultCurrencyFormatter(?float $price, Currency $currency): string` | The locale's currency format, using the currency's own symbol when it differs from the locale's |
 | `useCustomCurrencyFormatter(?float $price, Currency $currency): string` | The number with the currency's decimals and separators, and its symbol, or its code when it has none, placed by `currency_position` |
-| `currencySymbol($currency): string` | The locale's symbol for a currency code or `Currency` model |
+| `currencySymbol($currency): string` | The `symbol` set on the currency, given a `Currency` model or a code it looks up, or the locale's symbol for the code when the currency has none. Before Bagisto 2.5.1 it always returned the locale's symbol |
 
 ### Dates
 
@@ -106,7 +106,19 @@ A value that has never been saved falls back to `config()` at the same key witho
 | `states($countryCode)` | The states of a country |
 | `groupedStatesByCountries()` | Every state, grouped in an array keyed by country code |
 | `findStateByCountryCode($countryCode = null, $stateCode = null)` | The matching state, or `false` |
-| `isCountryRequired()`, `isStateRequired()`, `isPostCodeRequired()` | Whether the address field is required, from `customer.address.requirements.*` |
+| `isCountryRequired()`, `isStateRequired()`, `isPostCodeRequired()` | Whether the address field is required, from `customer.address.requirements.*`. Deprecated from Bagisto 2.5.2: they still answer, but core's views and form requests read `AddressSettings` below, so an override of them on a `Core` subclass is no longer consulted |
+
+The settings that belong to a customer's address live on `Webkul\Customer\AddressSettings`, in `packages/Webkul/Customer/src/AddressSettings.php`, from Bagisto 2.5.2. You reach it through the `Webkul\Customer\Facades\AddressSettings` facade, and every method takes an optional channel code, the requested channel by default:
+
+| Method | Returns |
+|---|---|
+| `isCountryRequired(?string $channelCode = null): bool`, `isStateRequired()`, `isPostCodeRequired()` | Whether the address field is required, from `customer.address.requirements.*` |
+| `streetLines(?string $channelCode = null): int` | How many street lines an address form shows, at least one, from `customer.address.information.street_lines` |
+| `allowedCountryCodes(?string $channelCode = null): array` | The country codes the channel is limited to, from `customer.address.countries.allowed`, or an empty array when every country is offered |
+| `allowedCountries(?string $channelCode = null): Collection` | The rows of `countries()` a customer of the channel can pick |
+| `allowedGroupedStates(?string $channelCode = null): array` | `groupedStatesByCountries()` narrowed to the allowed countries |
+
+To change how one of them answers, bind a subclass of `Webkul\Customer\AddressSettings` in the container. A form request that validates a storefront address adds `new \Webkul\Customer\Rules\AllowedCountry` to its country rule to enforce the limit.
 
 ### Customers, Taxes and Email
 
@@ -124,7 +136,7 @@ A value that has never been saved falls back to `config()` at the same key witho
 | Method | Returns |
 |---|---|
 | `version()` | The value of `Core::BAGISTO_VERSION` |
-| `getMaxUploadSize()` | PHP's `upload_max_filesize` setting |
+| `getMaxUploadSize(): int` | The largest upload PHP accepts, in kilobytes: the lower of `upload_max_filesize` and `post_max_size`. Before Bagisto 2.5.1 it returned `upload_max_filesize` as `php.ini` spells it, such as `2M` |
 | `convertEmptyStringsToNull($array)` | The array with empty strings and the string `'null'` replaced by `null` |
 | `getSingletonInstance($className)` | One instance of `$className` per `Core` instance, resolved from the container |
 | `getSpeculationRules()` | The browser speculation rules (`prerender` and `prefetch`) built from `general.content.speculation_rules.*` |
@@ -140,6 +152,7 @@ Each of these is defined in its package's `src/Http/helpers.php` and available e
 | `acl()` | Core | `Webkul\Core\Acl` |
 | `system_config()` | Core | `Webkul\Core\SystemConfig` |
 | `db_grammar()` | Core | `Webkul\Core\Contracts\DatabaseGrammar` for the current database. See [Database Compatibility](./database-compatibility.md) |
+| `is_admin_request(?Request $request = null): bool` | Core | Whether the request, the current one by default, is for the admin panel: its path is `APP_ADMIN_URL` or under it. Always `false` while `APP_ADMIN_URL` is empty |
 | `clean_path(string $path)` | Core | The path with empty segments removed |
 | `clean_content(string $content)` | Core | HTML purified and stripped of Blade directives |
 | `array_permutation($input)` | Core | Every combination of an array of arrays |
@@ -151,16 +164,18 @@ Each of these is defined in its package's `src/Http/helpers.php` and available e
 | `product_video()` | Product | `Webkul\Product\ProductVideo` |
 | `product_toolbar()` | Product | `Webkul\Product\Helpers\Toolbar` (sort orders and page limits) |
 | `image_manager()` | ImageCache | `Illuminate\Image\ImageManager` |
+| `image_url(string $path, string $template): ?string` | ImageCache | The URL of a stored image through one image cache template, following `imagecache.route` and the theme the Appearance preview pins, or `null` while the image cache is off |
 | `image_urls(string $path, ?string $key = null)` | ImageCache | The `*_image_url` set for a stored path. See [Image Cache](../theme-development/image-cache-templates.md) |
 | `datagrid(string $datagridClass)` | DataGrid | A resolved DataGrid instance |
 | `cart()` | Checkout | `Webkul\Checkout\Cart` |
 | `payment()` | Payment | `Webkul\Payment\Payment` |
 | `shipping()` | Shipping | `Webkul\Shipping\Shipping` |
 | `magic_ai()` | MagicAI | `Webkul\MagicAI\MagicAI` |
+| `notifier()` | Notification | `Webkul\Notification\Notifier`; `notifier()->notify($type, $subject)` raises a notification of a registered type |
 | `bouncer()` | User | `Webkul\User\Bouncer`; `hasPermission()`, `canGrantRole()`, `canGrantPermissions()`, `getGrantableAclItems()`, and the static `allow()` |
 | `two_factor_authentication()` | User | `Webkul\User\TwoFactorAuthentication` |
 
-`db_grammar()`, `bagisto_theme_storage()` and `image_urls()` were added in Bagisto 2.5, and `bouncer()`'s `canGrantRole()`, `canGrantPermissions()` and `getGrantableAclItems()` in Bagisto 2.5 and 2.4.11. On Bagisto 2.4 `image_manager()` returns `Intervention\Image\ImageManager`, and `core()->isEmptyDate()` and `countryName()` are named `is_empty_date()` and `country_name()`. There is no `theme()`, `visitor()` or `money_format()` helper.
+`db_grammar()`, `bagisto_theme_storage()` and `image_urls()` were added in Bagisto 2.5, `is_admin_request()` and `image_url()` in Bagisto 2.5.1, `notifier()` in Bagisto 2.5.2, and `bouncer()`'s `canGrantRole()`, `canGrantPermissions()` and `getGrantableAclItems()` in Bagisto 2.5 and 2.4.11. On Bagisto 2.4 `image_manager()` returns `Intervention\Image\ImageManager`, and `core()->isEmptyDate()` and `countryName()` are named `is_empty_date()` and `country_name()`. There is no `theme()`, `visitor()` or `money_format()` helper.
 
 ## Things to Watch
 
@@ -168,7 +183,7 @@ Each of these is defined in its package's `src/Http/helpers.php` and available e
 - **A command or queued job has no browser request.** Laravel builds the console request from `APP_URL`, so `getCurrentChannel()` returns the channel whose hostname matches `APP_URL`, or the first channel.
 - **`formatPrice()` doesn't convert; `currency()` does.** `currency()` converts from the base currency before formatting, so an amount already in the order's currency is converted twice.
 - **`getConfigData()` isn't `config()`.** It reads the configuration saved from the admin, per channel and locale, from the database.
-- **`countries()` and `groupedStatesByCountries()` query the database on every call.** Call them once per request and reuse the result.
+- **`countries()` and `groupedStatesByCountries()` query the database on every call,** and so do `AddressSettings::allowedCountries()` and `allowedGroupedStates()`, which read them. Call them once per request and reuse the result.
 
 ## Related Pages
 

@@ -20,6 +20,8 @@ An import record moves through the states defined as constants on `Webkul\DataTr
 
 **Where the stages run.** With the import's **Process in Queue** setting (`process_in_queue`) on, `AbstractImporter::importData()` dispatches one `Bus::chain()` of the jobs in `Webkul\DataTransfer\Jobs\Import`: a `Bus::batch()` of `ImportBatch` jobs, then `Linking` and a batch of `LinkBatch` jobs, then `Indexing` and a batch of `IndexBatch` jobs, then `Completed`. Every batch allows failures, so one failing batch doesn't stop the others, and the admin refuses to start a queued import while the queue connection is `sync`. With the setting off, the admin page drives the same stages itself, one batch per request.
 
+**Failed and contended writes.** The admin page runs each batch's stage through `Import::start()`, `link()` or `index()`, which wrap it in a database transaction and commit only once the step completes; on Bagisto 2.5.0 a step that failed with a PHP error kept what it had written. The queued `ImportBatch`, `LinkBatch` and `IndexBatch` jobs call `importBatch()`, `linkBatch()` and `indexBatch()` through `Webkul\DataTransfer\Jobs\Concerns\RetriesOnDeadlock`, which runs the call again, up to five attempts, when the database reports a lock conflict such as a deadlock, so each of those methods has to be safe to run again from the top. `ImportBatch` resets the created, updated and deleted counters before each attempt.
+
 **Validation** runs over the whole file in one pass unless the importer sets `$chunkedValidationSupported`; then the file is validated in windows of `$validationChunkSize` rows, across requests or `ValidateChunk` queue jobs. Uploaded files, validation state and error reports are kept on the `private` disk. Each stage fires events, from `data_transfer.imports.validate.before` to `data_transfer.imports.completed`, listed on [Event Listeners](./event-listeners.md#data-transfer).
 
 ### File Formats
@@ -36,6 +38,10 @@ An import record moves through the states defined as constants on `Webkul\DataTr
 ### Product Images
 
 The product importer takes images from one of three sources, stored on the import as `Import::IMAGE_SOURCE_URL`, `IMAGE_SOURCE_UPLOAD` or `IMAGE_SOURCE_DIRECTORY`: links in the `images` column, downloaded in their own stage before any row is written; a ZIP archive uploaded with the import; or a directory on the server. A custom importer that carries images can use the same `Webkul\DataTransfer\Helpers\Importers\Concerns\DownloadsImages` trait, since having `downloadImagesBatch()` is what switches the image stage on.
+
+### Product Rows
+
+From Bagisto 2.5.1 the product importer matches a row's SKU regardless of case, so a row for `abc-1` updates the product stored as `ABC-1` and keeps that spelling. `Webkul\DataTransfer\Helpers\Importers\Product\SKUStorage` keys its entries by the lower-cased SKU through `key()`, and `get()` returns the stored spelling under `sku`, so a subclass of the importer reads the storage through them. A row is also refused when its `url_key` is not a slug (`Webkul\Core\Rules\Slug`), when its `sku`, `url_key`, `name` or `product_number` runs past 255 characters, or, from Bagisto 2.5.3, when a bundle option's `bundle_options.*.qty` is below 1.
 
 ## Writing an Importer
 
@@ -148,12 +154,12 @@ class Importer extends AbstractImporter
 
         $rules = [
             'entity_type' => 'required|in:category,product,cms_page',
-            'request_path' => 'required|string',
+            'request_path' => 'required|string|max:255',
             'locale' => 'required|exists:locales,code',
         ];
 
         if ($this->import->action != Import::ACTION_DELETE) {
-            $rules['target_path'] = 'required|string';
+            $rules['target_path'] = 'required|string|max:255';
 
             $rules['redirect_type'] = 'required|in:301,302';
         }
@@ -300,7 +306,7 @@ class Importer extends AbstractImporter
 |---|---|
 | `$validColumnNames` | Every column the file may contain. A header outside it, or one that doesn't match `^[a-z][a-z0-9_]*$`, fails validation before any row is read |
 | `$permanentAttributes` | The columns every file must contain, for append and delete alike. `AbstractImporter::validateColumns()` reads it, so declare it even when it's empty |
-| `validateRow()` | Can see the same row more than once, so it remembers the rows it has checked. It reports each failure with `skipRow()` instead of throwing, applies fewer rules for a delete, and uses the rules the admin applies to a URL rewrite created by hand |
+| `validateRow()` | Can see the same row more than once, so it remembers the rows it has checked. It reports each failure with `skipRow()` instead of throwing, applies fewer rules for a delete, and uses the rules the admin applies to a URL rewrite created by hand, including the 255-character limit of the `url_rewrites` columns, so an over-long path is a row error instead of reaching the database |
 | `skipRow($rowNumber, $errorCode, $columnName = null, $errorMessage = null)` | Records the error and leaves the row out of the batches. A code without a message uses the template registered in `initErrorMessages()`, where `%s` becomes the column name |
 | `importBatch()` | Receives one stored batch: `$batch->data` holds the validated rows, and `$batch->import->action` is `Import::ACTION_APPEND` or `Import::ACTION_DELETE`. It writes in bulk through `URLRewriteRepository`, keeps the created, updated and deleted counters the admin's summary shows, marks the batch processed and fires the batch events |
 
@@ -436,7 +442,7 @@ Save the CSV from a spreadsheet application as `url-rewrites.xls` and `url-rewri
 php artisan vendor:publish --tag=redirect-import-samples
 ```
 
-That copies them to `storage/app/public/redirect-import/samples`, the root of the default `public` disk. When File Management points the default disk at Amazon S3 or Cloudflare R2, upload the files to the same paths on that disk instead. Write `request_path` and `target_path` without a leading slash, because the storefront compares the request path with its slashes trimmed.
+That copies them to `storage/app/public/redirect-import/samples`, the root of the default `public` disk. When File Management points the default disk at Amazon S3 or Cloudflare R2, upload the files to the same paths on that disk instead. Write `request_path` and `target_path` without a leading slash, because the storefront compares the request path with its slashes trimmed. The storefront looks a rewrite up only for a path that is a slug, letters, digits, `-` and `_` in segments separated by `/`, so a `request_path` such as `old-page.html` never redirects: it answers 404, or showed the home page before Bagisto 2.5.3. Redirect such paths from the web server instead.
 
 ## Test It
 
@@ -457,7 +463,7 @@ That copies them to `storage/app/public/redirect-import/samples`, the root of th
 
 - **Validation must not write.** `validateRow()` runs over the whole file before anything is imported, and with the `stop-on-errors` strategy validation may be all that runs.
 - **`exists:locales,code` runs a query per row.** For a large file, load the locale codes once in `prepareForValidation()`, the hook core's importers load their lookups in, and validate with `Rule::in()` instead.
-- **A queued import needs a worker.** With **Process in Queue** on, nothing after validation happens until a queue worker picks up the jobs. Failed batches are in `failed_jobs`; the import's error report covers only row validation.
+- **A queued import needs a worker.** With **Process in Queue** on, nothing after validation happens until a queue worker picks up the jobs. Failed batches are in `failed_jobs`; the import's error report covers only row validation. The import jobs set no timeout of their own, so start the worker with a `--timeout` below the queue connection's `retry_after` (90 seconds in the shipped `config/queue.php`), or a batch still running at `retry_after` is handed to a second worker while the first still runs it.
 - **Bulk writes skip the admin's events.** `insert()` fires no events, and the importer doesn't fire the `marketing.search_seo.url_rewrites.*` events the admin controller does, so their listeners don't run for imported rows. Dispatch them yourself if a listener depends on them.
 - **Leave chunked validation off for this importer.** With `$chunkedValidationSupported` on, the admin page carries what `validateRow()` accumulates between windows only through `captureValidationState()` and `restoreValidationState()`, and a queued import validates the windows in parallel, each from an empty state, cross-checking them only through `fileUniqueColumns()`, one column per entry, as `TaxRate\Importer` declares for `identifier`. This importer's uniqueness spans three columns, which `fileUniqueColumns()` can't express.
 - **Deletes aren't checked against the database here.** Core's importers also reject a delete row whose record doesn't exist, loading the existing identifiers once in `prepareForValidation()`; add that when operators need the error report to list rows that matched nothing.

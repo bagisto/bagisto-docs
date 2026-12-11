@@ -40,7 +40,7 @@ This section covers the machinery under the packages, themes, payment methods, s
 
 **Troubleshooting**
 
-- **[Debugging Tips](./debugging.md)**: the debug bar, logs, routes, events, queries, queues and caches.
+- **[Debugging Tips](./debugging.md)**: the debug bar, System Health, logs, routes, events, queries, queues and caches.
 - **[Common Pitfalls](./common-pitfalls.md)**: the problems that come up most and how to get out of them.
 
 Tuning a store for production, such as the full page cache, Elasticsearch, Varnish and Octane, is covered in [Performance](../performance/introduction.md).

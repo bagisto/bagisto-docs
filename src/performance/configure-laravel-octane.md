@@ -4,7 +4,7 @@
 
 ## When You Need It
 
-Use Octane when booting the application is a noticeable part of each response and you can run your store's packages under a long-running worker. Bagisto ships no `config/octane.php` and registers no Octane listeners of its own, and its CI runs the test suites without Octane, so test your store and packages under a worker before relying on it.
+Use Octane when booting the application is a noticeable part of each response and you can run your store's packages under a long-running worker. Bagisto ships no `config/octane.php`, registers only the repository cache listener described in Step 2 on Octane's events, and runs its CI test suites without Octane, so test your store and packages under a worker before relying on it.
 
 ## Step 1: Install a Server
 
@@ -24,9 +24,9 @@ php artisan octane:install --server=frankenphp
 
 ## Step 2: Refresh Repository Cache Tokens on Each Request
 
-A worker keeps the repository cache tokens it first read, because `Webkul\Core\Helpers\CacheGeneration` holds them in a static property that nothing clears outside the test suite. When another worker writes through one of the six cached repositories, for example by saving configuration, this worker keeps returning what was cached under the old token until it restarts. See [Cache Strategy](../advanced/cache-strategy.md#repository-cache).
+`Webkul\Core\Helpers\CacheGeneration` holds the repository cache tokens it has read in a static property, so a worker would keep the tokens it first read. When another worker writes through one of the six cached repositories, for example by saving configuration, this worker would keep returning what was cached under the old token until it restarts. See [Cache Strategy](../advanced/cache-strategy.md#repository-cache).
 
-Clear the tokens at the start of every request with an Octane listener:
+From Bagisto 2.5.3 there's nothing to add: `Webkul\Core\Providers\EventServiceProvider` maps Octane's `RequestReceived`, `TaskReceived` and `TickReceived` events to `Webkul\Core\Listeners\FlushCacheGeneration`, which calls `CacheGeneration::flush()`, so skip to Step 3. On Bagisto 2.5.2 and earlier, clear the tokens at the start of every request with an Octane listener of your own:
 
 **File:** `app/Listeners/Octane/FlushRepositoryCacheTokens.php`
 
@@ -92,7 +92,7 @@ In production, keep `octane:start` running under a process manager such as Super
 
 ## Things to Watch
 
-- **Settings applied at boot.** A worker keeps the configuration it booted with, and two sets of admin settings are applied then: the **File Management** disk and credentials (`Webkul\Core\Filesystem\StorageConfigurator`, from `CoreServiceProvider::boot()`) and the **Search Engines** connection (`Webkul\Product\Services\Search\SearchEngineConfigurator`, from `ProductServiceProvider::boot()`). After saving either section, run `php artisan octane:reload` on every server.
+- **Settings applied at boot.** A worker keeps the configuration it booted with, including the **File Management** disk and credentials (`Webkul\Core\Filesystem\StorageConfigurator`, from `CoreServiceProvider::boot()`), so after saving that section run `php artisan octane:reload` on every server. The **Search Engines** connection is applied in each request that uses it (`Webkul\Product\Services\Search\SearchEngineConfigurator`, bound scoped) and needs no reload; on Bagisto 2.5.2 and earlier it's applied from `ProductServiceProvider::boot()` and needs one too.
 - **Request state is reset for core, not for your code.** Before each request Octane gives the worker a fresh copy of the application and clears the facade instances it resolved (`Laravel\Octane\CurrentApplication::set()`). `Webkul\Core\Core` isn't bound in the container, and `core()` and `cart()` return the instances their facades cache, so they work out the channel, locale, currency and cart again, and `Webkul\Theme\Themes` initializes its theme from the request when it has none.
 - **A static property** that holds the customer, the channel, the cart or any other request data carries it into the next request.
 - **A container singleton resolved while the application boots** is shared by every request the worker handles, so don't read the request, the session or `core()`'s current channel in its constructor.

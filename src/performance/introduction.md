@@ -10,7 +10,7 @@ This section sets Bagisto up for production: its caches, search, and what change
 | Application and repository cache | The `database` store; six core repositories cache their reads | [Cache Strategy](../advanced/cache-strategy.md) |
 | Catalog API cache | Guest product and category API responses, for an hour | [Cache Strategy](../advanced/cache-strategy.md#catalog-api-cache) |
 | Product search | The database | [Configure Elasticsearch](./configure-elasticsearch.md) |
-| Queue | `sync` in `.env.example`: jobs run inside the request | [Queues, Jobs and Scheduling](../advanced/queue-jobs-scheduling.md) |
+| Queue | `sync` in `.env.example`: jobs run inside the request. The production Docker images use `database` and run a worker | [Queues, Jobs and Scheduling](../advanced/queue-jobs-scheduling.md) |
 | Media | The local `public` disk | [File Storage](../advanced/file-storage.md) |
 | Resized images | Resized on every request, sent with a 30-day `Cache-Control` header | [Cache Strategy](../advanced/cache-strategy.md#image-cache) |
 

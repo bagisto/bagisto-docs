@@ -21,6 +21,8 @@ Bagisto caches at several layers, each with its own store and its own way of bei
 
 For Redis, set `CACHE_STORE=redis`. `.env.example` sets `REDIS_CLIENT=phpredis`, which needs the `phpredis` PHP extension; `predis/predis` is installed with Bagisto, so `REDIS_CLIENT=predis` works without it.
 
+The default store also holds Bagisto's atomic locks. From Bagisto 2.5.3, `Webkul\Shop\Http\Controllers\API\OnepageController` places an order under `Cache::lock('checkout.order.'.$cart->id)`, and the storefront's cart and checkout API routes and the admin's create order routes call `->block()`, Laravel's [session blocking](https://laravel.com/docs/session#session-blocking), which locks through the default store because `config/session.php` sets no `block_store`. Use a store that shares its locks between every server, `database`, `redis`, `memcached` or `dynamodb`; the `file` store locks within one server only.
+
 ## Repository Cache
 
 Every Bagisto repository extends `Webkul\Core\Eloquent\Repository`, which implements the Prettus `CacheableInterface`. Caching is off by default (`'enabled' => false` in `config/repository.php`) and switched on for the repositories under `cache.repositories`: `CoreConfigRepository`, `ChannelRepository`, `CountryRepository`, `CountryStateRepository`, `CurrencyRepository` and `LocaleRepository`, the ones read on nearly every request.
@@ -36,7 +38,7 @@ Each cached repository has a generation token, stored in the application cache u
 
 A write that bypasses the repository, such as a model's `save()` or a `DB::table()` update, fires none of these events and leaves the cached reads in place.
 
-`CacheGeneration` also keeps the tokens it has read in a static property, `CacheGeneration::$tokens`, which nothing clears outside the test suite. A PHP-FPM request starts with it empty, but a queue worker or an Octane worker keeps the first token it read for each repository across jobs and requests, so its cached reads keep returning old values after another process writes. A listener that calls `CacheGeneration::flush()` fixes it; see [Queues, Jobs and Scheduling](./queue-jobs-scheduling.md#refreshing-repository-cache-tokens-between-jobs) and [Configure Laravel Octane](../performance/configure-laravel-octane.md#repository-cache-tokens).
+`CacheGeneration` also keeps the tokens it has read in a static property, `CacheGeneration::$tokens`. A PHP-FPM request starts with it empty, but a queue worker or an Octane worker would keep the first token it read for each repository across jobs and requests, and its cached reads would keep returning old values after another process writes. From Bagisto 2.5.3, `Webkul\Core\Listeners\FlushCacheGeneration` calls `CacheGeneration::flush()` when a queue job starts (`JobProcessing`) and when Octane receives a request, task or tick, as mapped in `Webkul\Core\Providers\EventServiceProvider`. On Bagisto 2.5.2 and earlier nothing clears the tokens, so add a listener of your own; see [Queues, Jobs and Scheduling](./queue-jobs-scheduling.md#refreshing-repository-cache-tokens-between-jobs) and [Configure Laravel Octane](../performance/configure-laravel-octane.md#repository-cache-tokens).
 
 ### Caching Your Own Repository
 
@@ -70,7 +72,7 @@ Set the lifetime with a `protected $cacheMinutes = 60;` property on `PostReposit
 
 ## Catalog API Cache
 
-The storefront product listing and category APIs cache their responses for guests through `Webkul\Shop\Helpers\CatalogApiCache`. A response is kept for an hour under a key built from a catalog version number, the channel, its theme, the locale, the currency and the request parameters. Signed-in customers aren't cached, because their responses carry wishlist state and group prices, and product searches with a term aren't cached either.
+The storefront product listing and category APIs cache their responses for guests through `Webkul\Shop\Helpers\CatalogApiCache`. A response is kept for an hour under a key built from a catalog version number, the channel, its theme, the locale, the currency and the request parameters. Signed-in customers aren't cached, because their responses carry wishlist state and group prices, and neither are product searches with a term or a response whose images are pinned to a theme for the Appearance preview (`CatalogApiCache::shouldCache()`).
 
 Guest responses are sent with `Cache-Control: max-age=60, public` and `Vary: Cookie`; customer responses with `Cache-Control: no-cache, private`.
 
@@ -160,7 +162,7 @@ Map the event in the `$listen` array of the package's `EventServiceProvider`, as
 
 ## Image Cache
 
-`Webkul\ImageCache` keeps nothing on the server. It resizes the stored file on every request to `/cache/{template}/{path}` and sends an `ETag` and `Cache-Control: max-age={imagecache.lifetime × 60}, public`, 30 days by default. Browsers and any CDN in front hold the copies, so there's nothing to clear, and a changed template reaches a client only when its copy expires. Templates, the route and the configuration are on [Image Cache](../theme-development/image-cache-templates.md).
+`Webkul\ImageCache` keeps nothing on the server. It resizes the stored file on every request to `/{route}/{template}/{path}`, where the route is `imagecache.route` (`cache` by default), and sends an `ETag` and `Cache-Control: max-age={imagecache.lifetime × 60}, public`, 30 days by default. Browsers and any CDN in front hold the copies, so there's nothing to clear, and a changed template reaches a client only when its copy expires. From Bagisto 2.5.1, setting `imagecache.route` to null or an empty string turns the route off, and image URLs then link the stored file itself. Templates, the route and the configuration are on [Image Cache](../theme-development/image-cache-templates.md).
 
 ## Framework Caches
 
@@ -181,7 +183,7 @@ These run in the web process that handles the click. The configuration, route, e
 - **Clearing the page cache empties its whole store**, which is why it needs a store of its own; see [Configure Full Page Cache](../performance/configure-fpc.md#choose-where-pages-are-stored).
 - **Per-server stores go stale.** A `file` store, or a `database` store on a local database, is only cleared on the server that handled the change. More than one web server needs shared stores.
 - **Write through repositories.** A direct model or query builder write leaves the repository cache, and any page built from it, stale.
-- **Long-running workers keep their repository cache tokens and their booted configuration.** Restart queue workers and reload Octane after a deployment or a configuration change.
+- **Long-running workers keep their code and the File Management disk they applied.** Restart queue workers and reload Octane after a deployment or a change of disk. On Bagisto 2.5.2 and earlier they also keep their repository cache tokens and the Search Engines connection, so restart them after any configuration change there.
 
 ## Related Pages
 

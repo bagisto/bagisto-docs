@@ -1,6 +1,6 @@
 # Database Compatibility
 
-Bagisto runs on MySQL 8.0, MariaDB 10.11 and PostgreSQL 16, and the Pest and Playwright workflows in `.github/workflows` test all three (the `mysql:8.0`, `mariadb:10.11` and `postgres:16` images). Code that only ever ran on MySQL usually breaks on PostgreSQL in a handful of predictable ways; this page lists the abstractions that keep your SQL portable and the pitfalls they exist for. PostgreSQL support and `db_grammar()` arrived in Bagisto 2.5: on 2.4, which supports MySQL and MariaDB only, write the MySQL form from the `db_grammar()` table below directly.
+Bagisto runs on MySQL 8.0, MariaDB 10.11 and PostgreSQL 16, and the workflows in `.github/workflows` test all three engines across their versions: `pest-tests.yml` on MySQL 8.0, 8.4 and 9.7, MariaDB 10.11, 11.8 and 12.3, and PostgreSQL 10, 14 and 18, and `playwright-tests.yml` on the newest of each. Code that only ever ran on MySQL usually breaks on PostgreSQL in a handful of predictable ways; this page lists the abstractions that keep your SQL portable and the pitfalls they exist for. PostgreSQL support and `db_grammar()` arrived in Bagisto 2.5: on 2.4, which supports MySQL and MariaDB only, write the MySQL form from the `db_grammar()` table below directly.
 
 ## Which Database Is Running
 
@@ -98,6 +98,8 @@ DB::raw('SUM('.db_grammar()->jsonExtractNumeric('summary', '$."created"').') AS 
 | `DB::raw()` inside `updateOrCreate()` | The raw expression fails when the call inserts | Compute the value in PHP, or update and insert separately |
 | Inserting rows with explicit ids, as seeders do | PostgreSQL sequences don't advance past an explicit id, so the next insert collides | Use the `Webkul\Core\Concerns\SyncsPostgresSequences` trait and call `$this->syncPostgresSequences(['categories'])` after the insert; it does nothing on MySQL |
 | Thousands of rows in one `insert()` | PostgreSQL limits one statement to 65,535 bound parameters | Insert in chunks; Omnibus inserts 500 rows per statement |
+| Catching a unique constraint violation to settle two requests writing the same row | On PostgreSQL a failed statement aborts the whole transaction, so every query after the `catch` fails too | Let one statement settle it: `upsert()`, or `insertOrIgnore()` and then read the row, as `SearchTermRepository::recordSearch()` and `CompareItemRepository::addIfMissing()` do. In `upsert()`'s update columns, qualify a column you read, such as `search_terms.uses + 1`, because PostgreSQL reads a bare one as ambiguous |
+| Recognising a deadlock by MySQL's error code `1213` | PostgreSQL reports `40P01` | Use Laravel's `DetectsConcurrencyErrors::causedByConcurrencyError()`, as `Webkul\DataTransfer\Jobs\Concerns\RetriesOnDeadlock` does for the import and index jobs |
 | Raw MySQL functions in migrations or seeders (`NOW()`, `IF()`, `CONCAT()`) | Not portable | Use the schema builder, or `db_grammar()` for expressions |
 
 ## Testing Against Every Database
@@ -108,7 +110,7 @@ Pest tests run on the database in `.env`, because `phpunit.xml` sets no `DB_*` v
 DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=bagisto_pgsql DB_USERNAME=postgres DB_PASSWORD=secret vendor/bin/pest --testsuite="Admin Feature Test"
 ```
 
-Run `php artisan config:clear` first if the configuration is cached, since a cached configuration ignores these variables. CI runs the whole suite once per engine.
+Run `php artisan config:clear` first if the configuration is cached, since a cached configuration ignores these variables. CI runs the whole suite, in parallel, once for each database version and each of PHP 8.4 and 8.5.
 
 ## Related Pages
 

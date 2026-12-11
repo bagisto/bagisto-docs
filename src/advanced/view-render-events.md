@@ -151,6 +151,8 @@ grep -rn "view_render_event('bagisto.admin.sales.order" packages/Webkul/Admin/sr
 
 Most names follow the view's path and end in `.before` or `.after`, such as `bagisto.admin.catalog.attributes.list.before`. Read the view rather than guessing from the pattern: some older admin events have no `bagisto.` prefix, such as `admin.settings.channels.create.create_form_controls.before`, `bagisto.admin.layout.head` has no suffix, and the admin product edit form builds names at runtime, such as `bagisto.admin.catalog.product.edit.form.{$group->code}.before`, which a search for a quoted literal doesn't find.
 
+Bagisto 2.5.2 renamed the admin Notifications screen's events, in `packages/Webkul/Admin/src/Resources/views/notifications/index.blade.php`, from `bagisto.admin.marketing.notifications.create.before` and `.after` to `bagisto.admin.notifications.index.before` and `.after`.
+
 ### Storefront Layout Events
 
 `packages/Webkul/Shop/src/Resources/views/components/layouts/index.blade.php`, in page order:
@@ -199,6 +201,7 @@ The admin's anonymous layout, `components/layouts/anonymous.blade.php`, fires th
 | `bagisto.shop.checkout.onepage.header.*`, `bagisto.shop.checkout.onepage.breadcrumbs.*` | Page header and breadcrumbs |
 | `bagisto.shop.checkout.onepage.address.*`, `bagisto.shop.checkout.onepage.address.guest.billing.*`, `bagisto.shop.checkout.onepage.address.guest.shipping.*`, `bagisto.shop.checkout.onepage.address.customer.*` | The address step |
 | `bagisto.shop.checkout.onepage.address.form.{field}.after` | After each address field, such as `bagisto.shop.checkout.onepage.address.form.phone.after` |
+| `bagisto.shop.checkout.onepage.order_note.*` | Around the order note field, in `order-note.blade.php`, rendered only while `sales.checkout.shopping_cart.order_note` is on; from Bagisto 2.5.3 |
 | `bagisto.shop.checkout.onepage.shipping_methods.*`, `bagisto.shop.checkout.onepage.shipping_method.*` | The shipping step |
 | `bagisto.shop.checkout.onepage.payment_methods.*`, `bagisto.shop.checkout.onepage.payment_method.accordion.*` | The payment step |
 | `bagisto.shop.checkout.payment-method.*`, `bagisto.shop.checkout.onepage.payment-method.image.*`, `.title.*`, `.description.*` | Each payment method |
@@ -206,11 +209,13 @@ The admin's anonymous layout, `components/layouts/anonymous.blade.php`, fires th
 
 The cart page's summary has its own names, such as `bagisto.shop.checkout.cart.summary.grand_total.before`.
 
+From Bagisto 2.5.3, the category page's `bagisto.shop.categories.view.description.before` and `.after` fire from `categories/description.blade.php`, which `categories/view.blade.php` includes above or below the products as `catalog.products.category_view_page.description_position` says, so markup added there moves with the description.
+
 ### Order Page Events
 
 The customer's order page, `packages/Webkul/Shop/src/Resources/views/customers/account/orders/view.blade.php`, passes `['order' => $order]` to `bagisto.shop.customers.account.orders.view.before` and `.after`, `bagisto.shop.customers.account.orders.reorder_button.*` and `bagisto.shop.customers.account.orders.cancel_button.*`.
 
-The admin order page, `packages/Webkul/Admin/src/Resources/views/sales/orders/view.blade.php`, passes `['order' => $order]` to `bagisto.admin.sales.order.page_action.before` and `.after`, and `bagisto.admin.sales.order.left_component.before` and `.after`.
+The admin order page, `packages/Webkul/Admin/src/Resources/views/sales/orders/view.blade.php`, passes `['order' => $order]` to `bagisto.admin.sales.order.page_action.before` and `.after`, `bagisto.admin.sales.order.order_note.before` and `.after`, which fire only when the customer left an order note (Bagisto 2.5.3 and later), and `bagisto.admin.sales.order.left_component.before` and `.after`.
 
 ## Things to Watch
 

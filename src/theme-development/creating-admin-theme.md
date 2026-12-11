@@ -108,7 +108,7 @@ Then clear the cached configuration:
 php artisan optimize:clear
 ```
 
-On an admin URL, `Webkul\Theme\ThemeViewFinder` activates `admin-default` before it looks up a view, and views resolve as described in [How Views Are Resolved](./creating-store-theme.md#how-views-are-resolved), with `admin::` in place of `shop::`.
+On an admin URL, `Webkul\Theme\ThemeViewFinder` activates `admin-default` before it looks up a view, and views resolve as described in [How Views Are Resolved](./creating-store-theme.md#how-views-are-resolved), with `admin::` in place of `shop::`. An admin URL is the `APP_ADMIN_URL` path and every path under it, as the `is_admin_request()` helper decides, so a route that carries the admin segment further down its path, such as `/api/admin/...`, never gets the admin theme. Before Bagisto 2.5.1 any URL containing the admin URL followed by a slash counted.
 
 ## Test It
 
@@ -120,7 +120,8 @@ On an admin URL, `Webkul\Theme\ThemeViewFinder` activates `admin-default` before
 
 - **A static dashboard drops the widgets.** The stock dashboard draws the sales, customer and stock widgets. To keep them, copy the package file into your theme and edit the copy.
 - **Until the theme has its own build, use existing classes.** Tailwind only emits classes it finds in the Admin package, so a class used only in your theme's files isn't in the stylesheet.
-- **Layout components override the same way.** Restyle the header or sidebar with `<views_path>/layouts/index.blade.php`, `layouts/header/index.blade.php` or `layouts/sidebar/index.blade.php`; see [Admin Layout](./understanding-layouts.md#admin-layout).
+- **Layout components override the same way.** Restyle the header or sidebar with `<views_path>/components/layouts/index.blade.php`, `components/layouts/header/index.blade.php` or `components/layouts/sidebar/index.blade.php`, keeping the `components` segment as [storefront components](./creating-store-theme.md#blade-components) do; see [Admin Layout](./understanding-layouts.md#admin-layout).
+- **A copied view stops following the package.** Compare each override with the package file after an update. A copy of `components/layouts/header/index.blade.php` made before Bagisto 2.5.2 keeps the old notification bell, which lists placed orders only. Copies made before 2.5.3 of `sales/orders/view.blade.php` don't show the customer's order note, and of `dashboard/stock-threshold-products.blade.php` don't name each row's inventory source.
 - **Keep the permission checks.** Admin views hide actions with `bouncer()->hasPermission()`; a copy that drops a check shows the action to roles that can't use it, so test with a custom role as well as a super admin.
 
 ## Related Pages

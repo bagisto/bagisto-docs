@@ -7,7 +7,7 @@ The problems Bagisto developers run into again and again, each as the symptom, i
 ### PHP Version and Extensions
 
 - **Symptom:** `composer install` fails with a platform error, or every request stops with a PHP version error.
-- **Cause:** Bagisto 2.5 requires PHP 8.4 (`"php": "^8.4"` in `composer.json`; the locked dependencies need 8.4.1 or later), while 2.4 accepts 8.3 or 8.4. A second, older PHP binary often comes first on the `PATH`. `composer.json` also requires the `calendar`, `curl`, `intl`, `mbstring`, `openssl`, `pdo`, `pdo_mysql` and `tokenizer` extensions, and a PostgreSQL store needs `pdo_pgsql`.
+- **Cause:** Bagisto 2.5 requires PHP 8.4 or later (`"php": "^8.4"` in `composer.json`; the locked dependencies need 8.4.1 or later, and from Bagisto 2.5.1 it runs on PHP 8.5 as well), while 2.4 accepts 8.3 or 8.4. A second, older PHP binary often comes first on the `PATH`. `composer.json` also requires the `calendar`, `curl`, `intl`, `mbstring`, `openssl`, `pdo`, `pdo_mysql` and `tokenizer` extensions, and a PostgreSQL store needs `pdo_pgsql`.
 - **Fix:** Check the PHP that Composer runs with `php -v` and `composer check-platform-reqs`, which lists anything missing.
 
 ### Storage Link and `APP_URL`
@@ -45,8 +45,14 @@ The problems Bagisto developers run into again and again, each as the symptom, i
 ### Switching File Storage
 
 - **Symptom:** After choosing Amazon S3 or Cloudflare R2 in the admin's File Management configuration, existing product and category images are missing.
-- **Cause:** New uploads go to the new disk, and the storefront looks for existing files there too, but nothing copies them.
-- **Fix:** Copy `storage/app/public` to the bucket before switching; see [File Storage](./file-storage.md).
+- **Cause:** New uploads go to the new disk, and the storefront looks for existing files there too, but switching copies nothing.
+- **Fix:** Copy the existing media across with `php artisan bagisto:storage:sync`, available from Bagisto 2.5.1. It copies from the local public disk to the chosen disk by default (`--from` and `--to` name others, `--pretend` only reports), skips a file the target already holds, and can be run again to resume. See [File Storage](./file-storage.md).
+
+### Reading the Disk or Search Settings from Config
+
+- **Symptom:** With S3 or R2 chosen in the admin, a command, scheduled task or queued job writes to the local disk, or code reading `config('elasticsearch.*')` gets the `.env` values.
+- **Cause:** From Bagisto 2.5.3 the disk and the Elasticsearch settings saved in the admin are applied on first use, not at boot. In console code `config('filesystems.default')` keeps the `.env` value until something resolves `Storage`, and `config('elasticsearch.*')` keeps it, in web requests too, until a search service is resolved.
+- **Fix:** Take the disk from `Storage::getDefaultDriver()` or `Storage::disk()` without a name, and name an index with `ElasticSearchEngine::formatIndexName()`, which apply the saved settings first.
 
 ## Package Development
 
@@ -61,6 +67,12 @@ The problems Bagisto developers run into again and again, each as the symptom, i
 - **Symptom:** The package's classes aren't found, or its routes, views, translations, migrations or models never load.
 - **Cause:** One of its three registrations is missing: the namespace in `autoload` in the root `composer.json` (classes), the service provider in `bootstrap/providers.php` (routes, views, translations, migrations), or, for a package with models, the `ModuleServiceProvider` in `config/concord.php` (models).
 - **Fix:** Add the missing one, and run `composer dump-autoload` after editing `composer.json`. See [Package Development](../package-development/getting-started.md) and [Models](../package-development/models.md#the-manifest-file).
+
+### A Route Parameter Named After a Model
+
+- **Symptom:** A controller that received a model for a parameter such as `{product}` or `{template}` now receives the raw id, or, on an older `config/concord.php`, a route answers `404` for a parameter that was never meant to be a model.
+- **Cause:** Concord registers `Route::model()` for every model's short name unless `concord.register_route_models` is `false`. The shipped `config/concord.php` sets it to `false` from Bagisto 2.5.1, and Concord's own default is `true`.
+- **Fix:** Type-hint the model class in the controller so Laravel's implicit binding resolves it, or register the binding yourself with `Route::model('product', ProductProxy::modelClass())`. Keep `'register_route_models' => false` in your `config/concord.php`.
 
 ### Admin Routes Need an ACL Entry
 
@@ -111,6 +123,12 @@ The problems Bagisto developers run into again and again, each as the symptom, i
 - **Symptom:** A guest sees an old storefront page that a signed-in customer doesn't.
 - **Cause:** The change fired no event the full page cache listens for, such as an import or a direct database write. Signed-in customers are never served cached pages (`packages/Webkul/FPC/src/CacheProfiles/FullPageCacheProfile.php`), so the problem only reproduces as a guest.
 - **Fix:** Run `php artisan responsecache:clear`. `--url` forgets only one channel, locale and currency variant; see [Configure Full Page Cache](../performance/configure-fpc.md#clear-the-cache).
+
+### Locks on a Per-Server Cache Store
+
+- **Symptom:** On a store behind more than one web server, one cart places two orders, stock is oversold, or a cart line is stored twice.
+- **Cause:** From Bagisto 2.5.3, placing an order holds a lock on its cart, and the storefront's cart and checkout routes and the admin's create-order routes call `->block()`, Laravel's session blocking. Both take their locks from the cache store, and the `file` store locks within one server only.
+- **Fix:** Use a `CACHE_STORE` that shares atomic locks between servers, `database` (as `.env.example` has), `redis`, `memcached` or `dynamodb`. A route of your own that changes the cart calls `->block()` too; a request that waits more than ten seconds for the one before it fails with `Illuminate\Contracts\Cache\LockTimeoutException`.
 
 ## Queues
 
@@ -176,7 +194,7 @@ The problems Bagisto developers run into again and again, each as the symptom, i
 
 - **Symptom:** `vendor/bin/pest --parallel` fails after a seeder or an existing migration changed, although the code is right.
 - **Cause:** The `_test_N` databases are kept between runs and only migrated forward.
-- **Fix:** Run `vendor/bin/pest --parallel --recreate-databases`.
+- **Fix:** Run `php artisan test --parallel --recreate-databases`. `vendor/bin/pest --parallel --recreate-databases` accepts the flag but keeps the old databases; see [Testing with Pest](./testing-with-pest.md#parallel-runs).
 
 ### The Translations Check Fails for a New Package
 

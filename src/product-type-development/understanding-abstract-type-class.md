@@ -127,7 +127,7 @@ Both methods only display a price. The cart charges `getFinalPrice()`, which rea
 
 ### `getTypeValidationRules()`
 
-Returns extra rules for the admin's product form. `Admin\Http\Requests\ProductForm` merges them into its rules when the product is saved, and a rule keyed by an attribute code replaces the `required` or `nullable` rule the form would otherwise build for that attribute. The base returns an empty array. `Downloadable` validates its links:
+Returns extra rules for the admin's product form. `Admin\Http\Requests\ProductForm` merges them into its rules when the product is saved, and a rule keyed by an attribute code replaces the `required` or `nullable` rule the form would otherwise build for that attribute. Give such a rule as an array: the form appends its own rules to it, such as `max:255` on `name` and `product_number`, and appending to a string fails. `sku` and `url_key` always keep the form's own rules. The base returns an empty array. `Downloadable` validates its links:
 
 **File:** `packages/Webkul/Product/src/Type/Downloadable.php`
 
@@ -260,7 +260,7 @@ The most important method: it turns an add-to-cart request into the rows `Cart::
  */
 public function prepareForCart($data)
 {
-    $data['quantity'] = $this->handleQuantity((int) $data['quantity']);
+    $data['quantity'] = $this->handleQuantity((int) ($data['quantity'] ?? 1));
 
     $data = $this->getQtyRequest($data);
 
@@ -296,7 +296,9 @@ public function prepareForCart($data)
 }
 ```
 
-`getQtyRequest()` adds the quantity already in the cart when `Cart::getItemByProduct()` finds a matching line, which is why the stock check sees the combined quantity.
+From Bagisto 2.5.1 a request without a `quantity` is taken as one, and `handleQuantity()` raises any lower quantity to one; an override that reads `$data['quantity']` itself defaults it the same way, as `Simple`, `Virtual` and `Bundle` do. `getQtyRequest()` adds the quantity already in the cart when `Cart::getItemByProduct()` finds a matching line, which is why the stock check sees the combined quantity. `Downloadable` overrides it to keep the quantity at one, since a link is bought once.
+
+The storefront's Buy Now, also from Bagisto 2.5.1, runs `prepareForCart()` twice for one click: `Cart::createBuyNowCart()` adds the product to a cart of its own, then again to the shopper's cart, each time with that cart's id in `$data['cart_id']`. Anything else the method does, such as storing a file option's upload with `storeCustomizableFile()`, happens once for each cart.
 
 An override returns an **array** of cart-item rows on success or a **string** error message, which `Cart::addProduct()` turns into an exception carrying that message; core's `Simple` returns one when required customizable options are missing. Keep the signature untyped, as the base declares it: a `: array` return type throws the moment an error is reported. The subscription type's override, which refuses a request without a frequency, is in [Building Your Subscription Product Type](./building-your-subscription-product-type.md#step-1-enhance-the-subscription-class). If your type extends `Simple` and changes the rows the parent returns, check them with `is_string()` first.
 

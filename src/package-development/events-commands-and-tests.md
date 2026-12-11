@@ -345,6 +345,110 @@ vendor/bin/pest --testsuite="Faq Feature Test"
 
 Every test passes. The tests run against the database in `.env`: `Tests\TestCase` rolls each test back but never runs migrations, so the `faqs` table must exist first. Run them on a development store, never on a live one.
 
+With `--parallel`, as CI runs the suites, each worker uses a database of its own instead, which Laravel migrates at the start of every run and Bagisto seeds with `db:seed` when it is first created (`app/Providers/AppServiceProvider.php`). Either way, `tests/Pest.php` gives every test under `packages/Webkul` temporary default and private disks, so a test that uploads or deletes a file leaves the store's own files alone.
+
+## Raise an Admin Notification
+
+From Bagisto 2.5.2 a package can add notifications of its own to the admin's notification feed. The FAQ doesn't need one, so the finished package above leaves it out; this is the shape for a package that does. Merge a type, and the group the feed files it under, from the service provider's `register()`:
+
+```php
+$this->mergeConfigFrom(
+    dirname(__DIR__).'/Config/notification-groups.php',
+    'notification_groups'
+);
+
+$this->mergeConfigFrom(
+    dirname(__DIR__).'/Config/notification-types.php',
+    'notification_types'
+);
+```
+
+**File:** `packages/Webkul/Faq/src/Config/notification-groups.php`
+
+```php
+<?php
+
+return [
+    'faq' => [
+        'name' => 'faq::app.notifications.group',
+        'icon' => 'icon-notification',
+        'sort' => 8,
+    ],
+];
+```
+
+**File:** `packages/Webkul/Faq/src/Config/notification-types.php`
+
+```php
+<?php
+
+use Webkul\Faq\Notifications\FaqCreated;
+
+return [
+    'faq.created' => [
+        'audience' => 'admin',
+        'group' => 'faq',
+        'class' => FaqCreated::class,
+        'permission' => 'faq',
+        'events' => ['faq.create.after'],
+    ],
+];
+```
+
+**File:** `packages/Webkul/Faq/src/Notifications/FaqCreated.php`
+
+```php
+<?php
+
+namespace Webkul\Faq\Notifications;
+
+use Webkul\Notification\Types\AbstractType;
+
+class FaqCreated extends AbstractType
+{
+    /**
+     * Keep the question that was added.
+     */
+    public function data(mixed $faq): array
+    {
+        return [
+            'faq_id' => $faq->id,
+            'question' => $faq->question,
+        ];
+    }
+
+    /**
+     * The headline of the notification.
+     */
+    public function title(array $data): string
+    {
+        return trans('faq::app.notifications.created');
+    }
+
+    /**
+     * The question that was added.
+     */
+    public function message(array $data): ?string
+    {
+        return $data['question'] ?? null;
+    }
+
+    /**
+     * The question's edit page.
+     */
+    public function url(array $data): ?string
+    {
+        return route('admin.faq.edit', $data['faq_id']);
+    }
+}
+```
+
+- **`events`** raises the type with each event's first argument, here the `$faq` the admin controller dispatches with `faq.create.after`. It is notified once the transaction the event fired in commits, and a failure is reported rather than thrown, so a notification can't undo the save. Without `events`, raise it by name with `notifier()->notify('faq.created', $faq)`, which notifies at once and throws to its caller.
+- **`audience`** `admin` sends it to the admin panel's feed, and **`permission`** hides it from a role without that ACL key. The admin whose own action raised it sees it already read, as `shouldMarkReadForCauser()` decides.
+- **`data()` runs once, when the notification is raised**, and only its array is stored. `title()`, `message()` and `url()` run each time the feed is read, so the text is in the reading admin's language. Add `notifications.group` and `notifications.created` to the package's language files.
+
+`Webkul\Notification\Types\AbstractType` also offers `icon()`, `tone()`, `shouldNotify()` and `recipients()`, and the Notification package's `Config/notification-types.php` and `Config/notification-groups.php` describe every key. The Admin package registers its own types, such as `review.created`, the same way in `packages/Webkul/Admin/src/Config/notification-types.php`.
+
 ## Next Step
 
 The FAQ package is complete, and it uses the extension points most packages need. Next, build a package that plugs into checkout.
